@@ -636,7 +636,12 @@ class ChildScreen(QWidget):
     # Sheets tab
     # ------------------------------------------------------------------
     def _build_sheets_tab(self) -> QWidget:
+        # Scrolls instead of squashing when the window is short - squeezed rows clip their text.
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
         tab = QWidget()
+        scroll.setWidget(tab)
         layout = QVBoxLayout(tab)
         layout.setContentsMargins(12, 12, 12, 12)
         layout.setSpacing(14)
@@ -670,13 +675,12 @@ class ChildScreen(QWidget):
         self.known_spin.setRange(0, db.MAX_WORDS_EACH)
         self.known_spin.setValue(n_known)
         counts_row.addWidget(self.known_spin)
-        counts_hint = QLabel("(for this child - changing these picks a fresh set of words)")
-        counts_hint.setObjectName("MutedLabel")
-        counts_row.addWidget(counts_hint)
+        tip = "How many of each go on this child's sheets and games - changing these picks a fresh set of words."
+        self.practice_spin.setToolTip(tip)
+        self.known_spin.setToolTip(tip)
         counts_row.addStretch(1)
         self.practice_spin.valueChanged.connect(self._word_counts_changed)
         self.known_spin.valueChanged.connect(self._word_counts_changed)
-        words_layout.addLayout(counts_row)
 
         shuffle_btn = QPushButton("\U0001f500 Shuffle known words")
         shuffle_btn.clicked.connect(self._shuffle_known)
@@ -685,7 +689,8 @@ class ChildScreen(QWidget):
         shuffle_row = QHBoxLayout()
         shuffle_row.addWidget(shuffle_btn)
         shuffle_row.addWidget(choose_btn)
-        shuffle_row.addStretch(1)
+        shuffle_row.addSpacing(24)
+        shuffle_row.addLayout(counts_row)
         words_layout.addLayout(shuffle_row)
         layout.addWidget(words_box)
 
@@ -755,7 +760,7 @@ class ChildScreen(QWidget):
         layout.addWidget(self.status_label)
 
         layout.addStretch(1)
-        return tab
+        return scroll
 
     def _split_words(self) -> tuple[list[str], list[str]]:
         known_pool = set(db.all_known_words(self.conn, self.child_id, self._child()["current_tier"]))
