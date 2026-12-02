@@ -198,6 +198,25 @@ class TestRules(unittest.TestCase):
         self.assertEqual(self.g.winners(), [1])
 
 
+class TestCityLayout(unittest.TestCase):
+    def test_no_two_buildings_stand_inside_each_other(self):
+        import re
+
+        from precision_worksheets.arcade.opoly_city import CityBuilder, lot_xz
+        from precision_worksheets.arcade.pirate_opoly import GEO
+
+        squares = build_board(WORDS, random.Random(1))
+        qml = CityBuilder(GEO, squares, "b", "s", "w", "d", [[1, 2, 3, 4, 5, 6]] * 5).build()
+        boxes = [(float(m[1]) / 100, float(m[2]) / 100, float(m[3]), float(m[4])) for m in re.finditer(
+            r"Building \{ position: Qt.vector3d\(([-\d.]+), [-\d.]+, ([-\d.]+)\); w: ([\d.]+); d: ([\d.]+)", qml)]
+        boxes += [(*lot_xz(GEO, sq.index), 5.6, 5.6) for sq in squares if sq.kind == "word"]
+        self.assertGreater(len(boxes), 60)
+        for i, a in enumerate(boxes):
+            for b in boxes[i + 1:]:
+                overlap = abs(a[0] - b[0]) < (a[2] + b[2]) / 2 - 0.01 and abs(a[1] - b[1]) < (a[3] + b[3]) / 2 - 0.01
+                self.assertFalse(overlap, (a, b))
+
+
 @unittest.skipUnless(HAVE_QT, "PySide6 not available")
 class TestPirateOpolyCanvas(unittest.TestCase):
     def setUp(self):

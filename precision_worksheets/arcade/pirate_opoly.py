@@ -761,6 +761,9 @@ class PirateOpoly(PirateIsland):
         self.erupt_t = -99.0
         self.cheer_t = -99.0
         self.flyover_round = 1
+        self.cheer_at: dict[int, float] = {}  # player -> when they last celebrated
+        self.sad_at: dict[int, float] = {}
+        self._fps = 0.0
         self._last_coin_sound = 0.0
         self._lots_shown: dict[int, tuple] = {}
         self._build_city()
@@ -808,6 +811,13 @@ class PirateOpoly(PirateIsland):
         now = self._clock.elapsed()
         dt = min(0.05, (now - self._last) / 1000.0) if self._last else 0.016
         self._last = now
+        # frame rate for the simple (no 3D) mode; the 3D city counts its own frames
+        self._fps_frames = getattr(self, "_fps_frames", 0) + 1
+        start = getattr(self, "_fps_start", None)
+        if start is None or now - start >= 1000:
+            if start is not None:
+                self._fps = self._fps_frames * 1000.0 / max(1, now - start)
+            self._fps_frames, self._fps_start = 0, now
         self.advance(dt)
         if self.state != "play":
             self._tick_camera(dt)
@@ -1031,9 +1041,9 @@ class PirateOpoly(PirateIsland):
             pl = g.players[k]
             x, y, z = self._pawn_m(k)
             moving = k == g.current and (self.moving is not None or self.flying is not None)
-            if moving:
+            if moving and pl.character != "crab":
                 dx, dz = self._heading(k)
-            else:
+            else:  # facing the street (and Crabby scuttles sideways, of course)
                 dx, dz = outward(pl.pos // (self.geo.side - 1))
             yaw = math.degrees(math.atan2(dx, dz))
             u = self.moving["t"] / self.moving["hop_t"] if (moving and self.moving is not None) else 0.0
@@ -1042,7 +1052,10 @@ class PirateOpoly(PirateIsland):
                        spin=-360 * ease_in_out(min(1.0, u)) if pl.character == "monkey" and self.moving is not None and moving else 0.0,
                        scuttle=1.0 if moving else 0.0,
                        active=k == g.current and self.phase in ("await_roll", "steer"),
-                       on_base=not (pl.character == "parrot" and y > BOARD_TOP + 0.05))
+                       on_base=not (pl.character == "parrot" and y > BOARD_TOP + 0.05),
+                       step=(u * self.moving.get("b", 1)) % 1.0 if (moving and self.moving is not None) else 0.0,
+                       cheer=max(0.0, 1.0 - (self.t - self.cheer_at.get(k, -99.0)) / 2.2),
+                       sad=max(0.0, 1.0 - (self.t - self.sad_at.get(k, -99.0)) / 2.4))
         for k in range(2):
             if k < len(self.dice_objs):
                 d = self.dice_objs[k]
@@ -1070,6 +1083,12 @@ class PirateOpoly(PirateIsland):
         cheer = max(0.0, 1.0 - (self.t - self.cheer_t) / 2.6)
         erupt = max(0.0, 1.0 - (self.t - self.erupt_t) / 6.0)
         c.set_fx(kraken, cheer, erupt, g.pot if g is not None else POT_START)
+
+    def _celebrate(self, idx: int | None = None) -> None:
+        self.cheer_at[self.game.current if idx is None else idx] = self.t
+
+    def _glum(self, idx: int | None = None) -> None:
+        self.sad_at[self.game.current if idx is None else idx] = self.t
 
     # -- mini-games cover the city while they're on ----------------------------
     def _hide_city(self, hidden: bool) -> None:
@@ -1107,6 +1126,7 @@ class PirateOpoly(PirateIsland):
                  "#6b5ca5", bold=False, max_w=900)
         if self.game is not None:
             self._draw_panels(p)
+        self._draw_fps(p)
         self._draw_banner(p)
         if self.phase == "flyover":
             self._draw_round_title(p)
@@ -1127,6 +1147,23 @@ class PirateOpoly(PirateIsland):
             self._draw_prize_card(p)
         elif self.phase == "game_intro":
             self._draw_game_card(p)
+
+    def _draw_fps(self, p: QPainter) -> None:
+        """Frames per second, top right under the round counter (20+ is fine for this game)."""
+        if self.city is not None:
+            fps = self.city.fps
+            low = bool(self.city.root.property("lowQuality"))
+        else:
+            fps, low = self._fps, False
+        if fps <= 0:
+            return
+        col = "#2ec97a" if fps >= 28 else "#ffb703" if fps >= 18 else "#ff5d73"
+        label = f"{fps:.0f} FPS" + ("  (fast mode)" if low else "")
+        w = 120 if not low else 210
+        r = QRectF(W - 14 - w, 70, w, 30)
+        rounded(p, r, 15, QColor(255, 255, 255, 215), INK, 2)
+        circle(p, r.left() + 16, r.center().y(), 6, col, INK, 1.5)
+        text(p, label, r.left() + 30, r.center().y(), 14, INK, align="left")
 
     def _draw_round_title(self, p: QPainter) -> None:
         k = ease_out_back(min(1.0, self.phase_t * 2.5))
@@ -1171,17 +1208,13 @@ class PirateOpoly(PirateIsland):
         # one plot behind every square
         for sq in self.squares:
             side, pos = divmod(sq.index, self.geo.side - 1)
+            if pos == 0 or sq.kind == "chest":
+                continue  # the next side's row of plots turns the corner here
             r = self.geo.square_rect(sq.index)
             ox, oz = outward(side)
-            if pos == 0:
-                dx, dz = path_dir(side)
-                cx = r.center().x() - (ox - dx) * (tile / 2 + plot / 2)
-                cy = r.center().y() - (oz - dz) * (tile / 2 + plot / 2)
-                pr = QRectF(cx - plot / 2, cy - plot / 2, plot, plot)
-            else:
-                cx, cy = r.center().x() - ox * (tile / 2 + plot / 2), r.center().y() - oz * (tile / 2 + plot / 2)
-                pw, ph = (r.width(), plot) if side in (0, 2) else (plot, r.height())
-                pr = QRectF(cx - pw / 2, cy - ph / 2, pw, ph)
+            cx, cy = r.center().x() - ox * (tile / 2 + plot / 2), r.center().y() - oz * (tile / 2 + plot / 2)
+            pw, ph = (r.width(), plot) if side in (0, 2) else (plot, r.height())
+            pr = QRectF(cx - pw / 2, cy - ph / 2, pw, ph)
             fill = "#a5d99f" if sq.kind == "word" else "#bdb3a1"
             rounded(p, pr.adjusted(3, 3, -3, -3), 8, fill, None)
             if sq.kind == "word":
@@ -1301,6 +1334,7 @@ class PirateOpoly(PirateIsland):
         elif sq.kind == "bay":
             amount = g.collect_pot()
             self.cheer_t = self.t
+            self._celebrate()
             sound.play("fanfare")
             self._fly_coins(self._pot_screen(), self._panel_pos(g.current), amount)
             self._say(f"Treasure Bay! {pl.name} scoops up {amount} gold!", "#c2410c")
@@ -1346,6 +1380,8 @@ class PirateOpoly(PirateIsland):
         if ok:
             self.good(sx, sy - 20, f"+{READ_BONUS} gold")
             self._fly_coins((sx, sy), self._panel_pos(g.current), READ_BONUS)
+        if ok:
+            self._celebrate()
         if res["bought"] or res["built"]:
             self.cheer_t = self.t
         if res["bought"]:
@@ -1380,6 +1416,8 @@ class PirateOpoly(PirateIsland):
                 self._say(f"Magic shell! {pl.name} pays no rent!", "#d0549c")
             else:
                 sound.play("pay")
+                self._glum()
+                self._celebrate(res["rent_to"])
                 self._fly_coins(self._panel_pos(g.current), self._panel_pos(res["rent_to"]), res["rent"])
                 half = " (half, for reading it!)" if ok else ""
                 self._say(f"{pl.name} pays {owner.name} {res['rent']} gold{half}", owner.color)
@@ -1441,6 +1479,7 @@ class PirateOpoly(PirateIsland):
             self.burst(here[0], here[1], ["#8fd3ff", "#ffffff", "#ffd43b"], 30, shape="star", size=9)
         elif card.kind == "tax":
             sound.play("pay")
+            self._glum()
             self._fly_coins(self._panel_pos(g.current), self._pot_screen(), res["paid"])
         elif card.kind == "party":
             sound.play("fanfare")
@@ -1448,6 +1487,7 @@ class PirateOpoly(PirateIsland):
                 self._fly_coins(self._panel_pos(i), self._panel_pos(g.current), card.gold)
         elif res["gold"]:
             sound.play("good")
+            self._celebrate()
             self._fly_coins(here, self._panel_pos(g.current), res["gold"])
         elif not ok:
             sound.play("click")
@@ -1479,6 +1519,7 @@ class PirateOpoly(PirateIsland):
 
     def _show_prize(self, title: str, gold: int = 0, die: str | None = None, shield: bool = False,
                     note: str = "") -> None:
+        self._celebrate()
         self.prize = {"title": title, "gold": gold, "die": die, "shield": shield, "note": note}
         self.phase = "prize"
         self.phase_t = 0.0
@@ -1514,6 +1555,7 @@ class PirateOpoly(PirateIsland):
             g.player.words_read += 1
         if g.escape_brig(ok):
             sound.play("good")
+            self._celebrate()
             self._say("You picked the lock! Roll to sail away.", g.player.color)
             self._event(0.8, self._await_roll)
         else:
@@ -1532,6 +1574,7 @@ class PirateOpoly(PirateIsland):
 
     def _kraken_strikes(self) -> None:
         g = self.game
+        self._glum()
         if g.kraken() == "shield":
             sound.play("powerup")
             self._say("Your magic shell scares the Kraken away!", "#d0549c")
@@ -1581,6 +1624,7 @@ class PirateOpoly(PirateIsland):
         self.mini_result = res
         if stars >= 2:
             self.cheer_t = self.t + 1.0
+            self.cheer_at[self.game.current] = self.t + 1.0
         prize = f"You win {res['gold']} gold" + (f" and a {DICE[res['die']].name} die!" if res["die"] else "!")
         mini.result_lines = list(lines[:2]) + [prize]
         mini.overlay_buttons = [CanvasButton(QRectF(W / 2 - 170, 495, 340, 74), "Back to the island", "#0b7a75",

@@ -34,7 +34,7 @@ except Exception:  # pragma: no cover
 M = 6.0  # metres per Geo world unit (a square is 1 unit wide)
 BOARD_HALF = 4.9 * M  # 29.4
 TILE_DEPTH = 1.4 * M  # 8.4
-PLOT_DEPTH = 10.0
+PLOT_DEPTH = 6.0  # deep enough for a building, shallow enough that the rows on two sides never cross
 PLAZA_HALF = BOARD_HALF - TILE_DEPTH - PLOT_DEPTH  # 11.0
 BOARD_TOP = 0.15
 ROAD_IN, ROAD_OUT = BOARD_HALF + 2.0, BOARD_HALF + 10.0
@@ -361,77 +361,77 @@ Item {
         property int level: 0
         property color col: "white"
         property real grow: 1
-        property int sign: 0
         onLevelChanged: { lot.grow = 0.05; growAnim.restart() }
         NumberAnimation { id: growAnim; target: lot; property: "grow"; from: 0.05; to: 1; duration: 900; easing.type: Easing.OutBack }
         // for sale: a little garden with a sign
         Node {
             visible: lot.level === 0
-            Prim { source: "#Cube"; y: 8; scale: Qt.vector3d(5.4, 0.16, 9.2); col: "#8fd18a"; castsShadows: false }
-            Prim { source: "#Cylinder"; x: -140; y: 160; z: 300; scale: Qt.vector3d(0.12, 3.2, 0.12); col: "#5a3d2a" }
-            Prim { source: "#Cylinder"; x: 140; y: 160; z: 300; scale: Qt.vector3d(0.12, 3.2, 0.12); col: "#5a3d2a" }
+            Prim { source: "#Cube"; y: 8; scale: Qt.vector3d(5.6, 0.16, 5.6); col: "#8fd18a"; castsShadows: false }
+            Prim { source: "#Cylinder"; x: -140; y: 160; z: 200; scale: Qt.vector3d(0.12, 3.2, 0.12); col: "#5a3d2a" }
+            Prim { source: "#Cylinder"; x: 140; y: 160; z: 200; scale: Qt.vector3d(0.12, 3.2, 0.12); col: "#5a3d2a" }
             Repeater3D { model: 2
-                Model { source: "#Rectangle"; y: 260; z: index ? 296 : 304; eulerRotation.y: index ? 180 : 0; scale: Qt.vector3d(3.4, 1.7, 1); castsShadows: false
+                Model { source: "#Rectangle"; y: 260; z: index ? 196 : 204; eulerRotation.y: index ? 180 : 0; scale: Qt.vector3d(3.4, 1.7, 1); castsShadows: false
                     materials: PrincipledMaterial { roughness: 0.6; baseColorMap: Texture { source: "@@SIGNS@@"; scaleU: 0.25; scaleV: 0.2; positionU: 0; positionV: 0 } } } }
             Repeater3D { model: 2
-                Node { x: index ? 150 : -150; z: -220
+                Node { x: index ? 150 : -150; z: -150
                     Prim { source: "#Cylinder"; y: 120; scale: Qt.vector3d(0.35, 2.4, 0.35); col: "#7a4a22" }
-                    Prim { source: "#Sphere"; y: 320; scale: Qt.vector3d(2.6, 2.8, 2.6); col: index ? "#3fbf5f" : "#2fa64f" } } }
+                    Prim { source: "#Sphere"; y: 320; scale: Qt.vector3d(2.4, 2.6, 2.4); col: index ? "#3fbf5f" : "#2fa64f" } } }
         }
         // a house
         Node {
             visible: lot.level === 1; scale: Qt.vector3d(lot.grow, lot.grow, lot.grow)
-            Prim { source: "#Cube"; y: 230; scale: Qt.vector3d(5.0, 4.6, 6.4); col: "#fff1d6" }
-            Prim { source: "#Cube"; y: 460; eulerRotation.z: 45; scale: Qt.vector3d(3.9, 3.9, 7.0); col: lot.col }
-            Prim { source: "#Cube"; x: 140; y: 640; z: -120; scale: Qt.vector3d(0.7, 2.2, 0.7); col: "#b5523b" }
-            Prim { source: "#Cube"; y: 115; z: 321; scale: Qt.vector3d(1.2, 2.3, 0.06); col: "#8a5a35"; castsShadows: false }
+            Prim { source: "#Cube"; y: 220; scale: Qt.vector3d(4.8, 4.4, 4.6); col: "#fff1d6" }
+            Prim { source: "#Cube"; y: 440; eulerRotation.z: 45; scale: Qt.vector3d(3.7, 3.7, 5.2); col: lot.col }
+            Prim { source: "#Cube"; x: 130; y: 620; z: -100; scale: Qt.vector3d(0.6, 2.0, 0.6); col: "#b5523b" }
+            Prim { source: "#Cube"; y: 115; z: 231; scale: Qt.vector3d(1.1, 2.3, 0.06); col: "#8a5a35"; castsShadows: false }
             Repeater3D { model: 2
-                Prim { source: "#Cube"; x: index ? 160 : -160; y: 280; z: 321; scale: Qt.vector3d(1.1, 1.1, 0.06); col: "#8ecae6"; castsShadows: false } }
-            Prim { source: "#Sphere"; x: 140; y: 800 + (root.time * 90) % 220; z: -120; scale: Qt.vector3d(0.8, 0.8, 0.8)
+                Prim { source: "#Cube"; x: index ? 155 : -155; y: 270; z: 231; scale: Qt.vector3d(1.0, 1.0, 0.06); col: "#8ecae6"; castsShadows: false } }
+            Prim { source: "#Sphere"; x: 130; y: 760 + (root.time * 90) % 220; z: -100; scale: Qt.vector3d(0.8, 0.8, 0.8)
                    col: "#eeeeee"; castsShadows: false; opacity: 1 - ((root.time * 90) % 220) / 220 }
         }
-        // an apartment block
+        // a hotel
         Node {
             visible: lot.level === 2; scale: Qt.vector3d(lot.grow, lot.grow, lot.grow)
-            Model { source: "#Cube"; y: 650; scale: Qt.vector3d(5.4, 13, 7.8)
+            Model { source: "#Cube"; y: 650; scale: Qt.vector3d(5.2, 13, 5.2)
                 materials: PrincipledMaterial { baseColor: "#fdf0dc"; roughness: 0.85
                     baseColorMap: Texture { source: "@@WINDOWS@@"; tilingModeHorizontal: Texture.Repeat; tilingModeVertical: Texture.Repeat; scaleU: 2; scaleV: 4 } } }
-            Prim { source: "#Cube"; y: 1320; scale: Qt.vector3d(5.8, 0.5, 8.2); col: lot.col }
+            Prim { source: "#Cube"; y: 1320; scale: Qt.vector3d(5.5, 0.5, 5.5); col: lot.col }
             Repeater3D { model: 3
-                Prim { source: "#Cube"; y: 380 + index * 330; z: 405; scale: Qt.vector3d(5.6, 0.3, 0.7); col: lot.col; castsShadows: false } }
-            Prim { source: "#Cylinder"; x: -120; y: 1500; z: -150; scale: Qt.vector3d(1.4, 2.4, 1.4); col: "#a0612d" }
-            Prim { source: "#Cone"; x: -120; y: 1620; z: -150; scale: Qt.vector3d(1.6, 0.9, 1.6); col: lot.col }
-            Prim { source: "#Cube"; y: 140; z: 392; scale: Qt.vector3d(1.6, 2.8, 0.06); col: "#8a5a35"; castsShadows: false }
+                Prim { source: "#Cube"; y: 380 + index * 330; z: 268; scale: Qt.vector3d(5.3, 0.3, 0.5); col: lot.col; castsShadows: false } }
+            Prim { source: "#Cylinder"; x: -110; y: 1500; z: -110; scale: Qt.vector3d(1.4, 2.4, 1.4); col: "#a0612d" }
+            Prim { source: "#Cone"; x: -110; y: 1620; z: -110; scale: Qt.vector3d(1.6, 0.9, 1.6); col: lot.col }
+            Prim { source: "#Cube"; y: 140; z: 262; scale: Qt.vector3d(1.6, 2.8, 0.06); col: "#8a5a35"; castsShadows: false }
+            Prim { source: "#Cube"; y: 330; z: 275; scale: Qt.vector3d(3.0, 0.7, 0.2); col: lot.col; glow: 0.4; castsShadows: false }
         }
         // a castle with a golden crown
         Node {
             visible: lot.level >= 3; scale: Qt.vector3d(lot.grow, lot.grow, lot.grow)
-            Model { source: "#Cube"; y: 650; scale: Qt.vector3d(5.4, 13, 7.4)
+            Model { source: "#Cube"; y: 650; scale: Qt.vector3d(4.2, 13, 4.2)
                 materials: PrincipledMaterial { baseColor: "#f0dcb4"; roughness: 0.9
                     baseColorMap: Texture { source: "@@WINDOWS@@"; tilingModeHorizontal: Texture.Repeat; tilingModeVertical: Texture.Repeat; scaleU: 2; scaleV: 4 } } }
             Repeater3D { model: 4
                 Node {
-                    x: (index % 2 ? 1 : -1) * 260; z: (index < 2 ? 1 : -1) * 350
-                    Prim { source: "#Cylinder"; y: 850; scale: Qt.vector3d(2.2, 17, 2.2); col: "#f7e6c4" }
-                    Prim { source: "#Cylinder"; y: 1720; scale: Qt.vector3d(2.5, 0.6, 2.5); col: "#e8d1a3" }
-                    Prim { source: "#Cone"; y: 1750; scale: Qt.vector3d(2.7, 3.6, 2.7); col: lot.col }
+                    x: (index % 2 ? 1 : -1) * 200; z: (index < 2 ? 1 : -1) * 200
+                    Prim { source: "#Cylinder"; y: 850; scale: Qt.vector3d(1.6, 17, 1.6); col: "#f7e6c4" }
+                    Prim { source: "#Cylinder"; y: 1720; scale: Qt.vector3d(1.8, 0.5, 1.8); col: "#e8d1a3" }
+                    Prim { source: "#Cone"; y: 1745; scale: Qt.vector3d(2.0, 3.0, 2.0); col: lot.col }
                 }
             }
-            Repeater3D { model: 7
-                Prim { source: "#Cube"; x: -270 + index * 90; y: 1340; z: 372; scale: Qt.vector3d(0.5, 0.8, 0.4); col: "#f0dcb4"; castsShadows: false } }
-            Prim { source: "#Cylinder"; y: 1250; scale: Qt.vector3d(3.2, 25, 3.2); col: "#f7e6c4" }
-            Prim { source: "#Cone"; y: 2500; scale: Qt.vector3d(3.9, 3.4, 3.9); col: lot.col }
-            Prim { source: "#Cube"; y: 120; z: 372; scale: Qt.vector3d(2.0, 3.0, 0.1); col: "#8a5a35"; castsShadows: false }
+            Repeater3D { model: 5
+                Prim { source: "#Cube"; x: -160 + index * 80; y: 1340; z: 212; scale: Qt.vector3d(0.45, 0.8, 0.4); col: "#f0dcb4"; castsShadows: false } }
+            Prim { source: "#Cylinder"; y: 1250; scale: Qt.vector3d(2.6, 25, 2.6); col: "#f7e6c4" }
+            Prim { source: "#Cone"; y: 2500; scale: Qt.vector3d(3.2, 3.2, 3.2); col: lot.col }
+            Prim { source: "#Cube"; y: 120; z: 212; scale: Qt.vector3d(1.8, 2.8, 0.1); col: "#8a5a35"; castsShadows: false }
             Node {
-                y: 2950; eulerRotation.y: root.time * 25
-                Prim { source: "#Cylinder"; scale: Qt.vector3d(3.4, 0.9, 3.4); col: "#ffcc33"; rough: 0.2; glow: 0.35 }
+                y: 2930; eulerRotation.y: root.time * 25
+                Prim { source: "#Cylinder"; scale: Qt.vector3d(2.8, 0.8, 2.8); col: "#ffcc33"; rough: 0.2; glow: 0.35 }
                 Repeater3D { model: 6
                     Node { eulerRotation.y: index * 60
-                        Prim { source: "#Cone"; x: 150; y: 40; scale: Qt.vector3d(0.9, 1.4, 0.9); col: "#ffcc33"; rough: 0.2; glow: 0.35 }
-                        Prim { source: "#Sphere"; x: 172; y: 0; scale: Qt.vector3d(0.45, 0.45, 0.45); col: index % 2 ? "#e63946" : "#3a86ff"; glow: 0.3; castsShadows: false } } }
+                        Prim { source: "#Cone"; x: 125; y: 35; scale: Qt.vector3d(0.75, 1.2, 0.75); col: "#ffcc33"; rough: 0.2; glow: 0.35 }
+                        Prim { source: "#Sphere"; x: 142; y: 0; scale: Qt.vector3d(0.4, 0.4, 0.4); col: index % 2 ? "#e63946" : "#3a86ff"; glow: 0.3; castsShadows: false } } }
             }
-            Prim { source: "#Cylinder"; x: 260; y: 2300; z: 350; scale: Qt.vector3d(0.15, 5, 0.15); col: "#5a3d2a" }
-            Prim { source: "#Cube"; x: 380; y: 2700; z: 350; scale: Qt.vector3d(2.4, 1.3, 0.05); col: lot.col; castsShadows: false
+            Prim { source: "#Cylinder"; x: 200; y: 2200; z: 200; scale: Qt.vector3d(0.12, 4, 0.12); col: "#5a3d2a" }
+            Prim { source: "#Cube"; x: 270; y: 2520; z: 200; scale: Qt.vector3d(1.4, 0.8, 0.05); col: lot.col; castsShadows: false
                    eulerRotation.y: Math.sin(root.time * 5) * 18 }
         }
     }
@@ -440,96 +440,203 @@ Item {
         id: pawn
         property string character: "captain"
         property color col: "red"
-        property real flap: 0
-        property real spin: 0
-        property real scuttle: 0
+        property real flap: 0      // Polly flying
+        property real spin: 0      // Cheeky's flip (degrees)
+        property real scuttle: 0   // walking/scuttling
+        property real step: 0      // 0..1 through the current square
+        property real cheer: 0     // 0..1 celebrating
+        property real sad: 0       // 0..1 a bit glum (paying rent, the Kraken)
+        property real seed: 0
         property bool active: false
         property bool onBase: true
         scale: Qt.vector3d(1.3, 1.3, 1.3)
+        property real t: root.time + seed
+        property real swing: pawn.scuttle > 0 ? Math.sin(pawn.step * Math.PI * 4) : 0
+        property real hop: pawn.cheer * Math.abs(Math.sin(pawn.t * 9)) * 26
+        property real blink: (pawn.t % 3.7) < 0.12 ? 0.15 : 1
         Node {
             visible: pawn.onBase
             Prim { source: "#Cylinder"; y: 7; scale: Qt.vector3d(0.85, 0.14, 0.85); col: Qt.darker(pawn.col, 1.3) }
             Prim { source: "#Cylinder"; y: 15; scale: Qt.vector3d(0.8, 0.03, 0.8); col: pawn.col; castsShadows: false }
+            Prim { source: "#Cylinder"; y: 14.5; scale: Qt.vector3d(0.88, 0.02, 0.88); col: "#ffcc33"; castsShadows: false }
         }
         Prim { source: "#Cylinder"; visible: pawn.active; y: 3; castsShadows: false
                scale: Qt.vector3d(1.25 + 0.12 * Math.sin(root.time * 6), 0.02, 1.25 + 0.12 * Math.sin(root.time * 6)); col: "#ffd60a"; glow: 0.8 }
-        Prim { source: "#Cone"; visible: pawn.active; y: 240 + Math.sin(root.time * 5) * 12; eulerRotation.x: 180; castsShadows: false
+        Prim { source: "#Cone"; visible: pawn.active; y: 250 + Math.sin(root.time * 5) * 12; eulerRotation.x: 180; castsShadows: false
                scale: Qt.vector3d(0.35, 0.45, 0.35); col: pawn.col; glow: 0.3 }
-        // the captain
+
+        // ---- the Captain: tricorn hat, eye patch, beard, coat, belt, cutlass; marches, looks about, waves his hat
         Node {
-            visible: pawn.character === "captain"; y: 16
-            Prim { source: "#Cone"; scale: Qt.vector3d(0.72, 0.85, 0.72); col: pawn.col }
-            Prim { source: "#Cylinder"; y: 50; scale: Qt.vector3d(0.42, 0.25, 0.42); col: pawn.col }
-            Prim { source: "#Cylinder"; y: 34; scale: Qt.vector3d(0.6, 0.07, 0.6); col: "#2d2840"; castsShadows: false }
-            Prim { source: "#Sphere"; y: 88; scale: Qt.vector3d(0.46, 0.46, 0.46); col: "#ffdcb8" }
-            Prim { source: "#Sphere"; x: 9; y: 93; z: 20; scale: Qt.vector3d(0.07, 0.08, 0.06); col: "#2d2840"; castsShadows: false }
-            Prim { source: "#Cylinder"; x: -9; y: 93; z: 20; eulerRotation.x: 90; scale: Qt.vector3d(0.13, 0.04, 0.13); col: "#2d2840"; castsShadows: false }
-            Prim { source: "#Cylinder"; y: 110; scale: Qt.vector3d(0.78, 0.05, 0.62); col: "#2b2540" }
-            Prim { source: "#Cylinder"; y: 122; scale: Qt.vector3d(0.42, 0.24, 0.42); col: "#2b2540" }
-            Prim { source: "#Sphere"; y: 122; z: 21; scale: Qt.vector3d(0.09, 0.09, 0.04); col: "white"; castsShadows: false }
-            Prim { source: "#Cylinder"; y: 112; scale: Qt.vector3d(0.44, 0.04, 0.44); col: pawn.col; castsShadows: false }
-        }
-        // Polly the parrot
-        Node {
-            visible: pawn.character === "parrot"; y: 16
-            Prim { source: "#Sphere"; y: 52; scale: Qt.vector3d(0.5, 0.66, 0.46); col: pawn.col }
-            Prim { source: "#Sphere"; y: 48; z: 13; scale: Qt.vector3d(0.32, 0.46, 0.22); col: "#ffe066"; castsShadows: false }
-            Prim { source: "#Sphere"; y: 98; z: 4; scale: Qt.vector3d(0.4, 0.4, 0.4); col: Qt.lighter(pawn.col, 1.15) }
-            Prim { source: "#Cone"; y: 94; z: 20; eulerRotation.x: 100; scale: Qt.vector3d(0.15, 0.24, 0.15); col: "#ffb703"; castsShadows: false }
+            visible: pawn.character === "captain"
+            y: 16 + pawn.hop - pawn.sad * 3
+            eulerRotation.x: pawn.sad * 10
             Repeater3D { model: 2
-                Node { x: index ? 11 : -11; y: 104; z: 17
-                    Prim { source: "#Sphere"; scale: Qt.vector3d(0.13, 0.13, 0.1); col: "white"; castsShadows: false }
-                    Prim { source: "#Sphere"; z: 4; scale: Qt.vector3d(0.065, 0.065, 0.05); col: "#2d2840"; castsShadows: false } } }
-            Prim { source: "#Sphere"; y: 125; scale: Qt.vector3d(0.12, 0.2, 0.12); col: "#ffcc33"; castsShadows: false }
+                Node { x: index ? 9 : -9; y: 38; eulerRotation.x: (index ? 1 : -1) * pawn.swing * 38
+                    Prim { source: "#Cylinder"; y: -17; scale: Qt.vector3d(0.13, 0.34, 0.13); col: "#3a3550" }
+                    Prim { source: "#Cube"; y: -33; z: 4; scale: Qt.vector3d(0.17, 0.1, 0.27); col: "#3b2a1a" } } }
+            Prim { source: "#Cone"; y: 28; scale: Qt.vector3d(0.52, 0.34, 0.46); col: Qt.darker(pawn.col, 1.1) }
+            Prim { source: "#Cylinder"; y: 58; scale: Qt.vector3d(0.42, 0.4, 0.36); col: pawn.col }
+            Prim { source: "#Cylinder"; y: 45; scale: Qt.vector3d(0.44, 0.07, 0.38); col: "#2d2840"; castsShadows: false }
+            Prim { source: "#Cube"; y: 45; z: 19; scale: Qt.vector3d(0.09, 0.08, 0.03); col: "#ffcc33"; glow: 0.3; castsShadows: false }
             Repeater3D { model: 2
-                Node { x: index ? 24 : -24; y: 70
-                       eulerRotation.z: (index ? -1 : 1) * (10 + pawn.flap * (50 + 45 * Math.sin(root.time * 24)))
-                    Prim { source: "#Sphere"; x: index ? 8 : -8; y: -18; scale: Qt.vector3d(0.14, 0.46, 0.34); col: Qt.darker(pawn.col, 1.2) } } }
-            Prim { source: "#Cube"; y: 18; z: -20; eulerRotation.x: -35; scale: Qt.vector3d(0.2, 0.45, 0.05); col: Qt.darker(pawn.col, 1.35) }
-        }
-        // Crabby
-        Node {
-            visible: pawn.character === "crab"; y: 16
-            x: Math.sin(root.time * (pawn.scuttle > 0 ? 16 : 1.5)) * (pawn.scuttle > 0 ? 6 : 1.5)
-            Prim { source: "#Sphere"; y: 30; scale: Qt.vector3d(0.95, 0.44, 0.72); col: pawn.col }
-            Repeater3D { model: 6
-                Prim { source: "#Cube"; castsShadows: false
-                       x: (index % 2 ? 1 : -1) * 48; y: 16; z: -18 + Math.floor(index / 2) * 16
-                       eulerRotation.z: (index % 2 ? -1 : 1) * (28 + 12 * Math.sin(root.time * (pawn.scuttle > 0 ? 20 : 3) + index))
-                       scale: Qt.vector3d(0.42, 0.06, 0.06); col: Qt.darker(pawn.col, 1.25) } }
+                Prim { source: "#Sphere"; y: 56 + index * 10; z: 18; scale: Qt.vector3d(0.05, 0.05, 0.03); col: "#ffcc33"; castsShadows: false } }
+            Prim { source: "#Cube"; x: -23; y: 30; z: 4; eulerRotation.z: -12; scale: Qt.vector3d(0.035, 0.46, 0.08); col: "#cfd8e3"; rough: 0.2; castsShadows: false }
+            Prim { source: "#Cube"; x: -21; y: 52; z: 4; scale: Qt.vector3d(0.14, 0.04, 0.12); col: "#ffcc33"; castsShadows: false }
             Repeater3D { model: 2
-                Node { x: index ? 52 : -52; y: 48; z: 22
-                       eulerRotation.x: -10 + 15 * Math.sin(root.time * 3 + index)
-                    Prim { source: "#Sphere"; scale: Qt.vector3d(0.34, 0.27, 0.27); col: Qt.lighter(pawn.col, 1.1) }
-                    Prim { source: "#Cube"; y: 12; z: 8; eulerRotation.x: -25 - 20 * Math.abs(Math.sin(root.time * 4 + index)); scale: Qt.vector3d(0.12, 0.05, 0.2); col: Qt.lighter(pawn.col, 1.1); castsShadows: false } } }
-            Repeater3D { model: 2
-                Node { x: index ? 13 : -13; z: 18
-                    Prim { source: "#Cylinder"; y: 58; scale: Qt.vector3d(0.05, 0.32, 0.05); col: Qt.darker(pawn.col, 1.2); castsShadows: false }
-                    Prim { source: "#Sphere"; y: 78; scale: Qt.vector3d(0.15, 0.15, 0.15); col: "white"; castsShadows: false }
-                    Prim { source: "#Sphere"; y: 78; z: 6; scale: Qt.vector3d(0.08, 0.08, 0.06); col: "#2d2840"; castsShadows: false } } }
-        }
-        // Cheeky Monkey
-        Node {
-            visible: pawn.character === "monkey"; y: 16
+                Node { x: index ? 24 : -24; y: 74
+                       eulerRotation.x: pawn.cheer > 0.05 ? -150 * pawn.cheer + (index ? 0 : 20 * Math.sin(pawn.t * 12))
+                                       : (index ? -1 : 1) * pawn.swing * 42 + (index ? 0 : -8 * Math.sin(pawn.t * 1.1))
+                       eulerRotation.z: (index ? -1 : 1) * (10 + pawn.cheer * 25)
+                    Prim { source: "#Cylinder"; y: -15; scale: Qt.vector3d(0.12, 0.3, 0.12); col: pawn.col }
+                    Prim { source: "#Cylinder"; y: -30; scale: Qt.vector3d(0.13, 0.05, 0.13); col: "#ffffff"; castsShadows: false }
+                    Prim { source: "#Sphere"; y: -36; scale: Qt.vector3d(0.11, 0.11, 0.11); col: "#ffdcb8" } } }
             Node {
-                y: 60; eulerRotation.x: pawn.spin
-                Node { y: -60
-                    Prim { source: "#Sphere"; y: 45; scale: Qt.vector3d(0.55, 0.66, 0.5); col: "#8b5a2b" }
-                    Prim { source: "#Sphere"; y: 43; z: 14; scale: Qt.vector3d(0.34, 0.44, 0.22); col: "#ecc9a0"; castsShadows: false }
-                    Prim { source: "#Sphere"; x: -14; y: 10; scale: Qt.vector3d(0.22, 0.2, 0.3); col: "#8b5a2b"; castsShadows: false }
-                    Prim { source: "#Sphere"; x: 14; y: 10; scale: Qt.vector3d(0.22, 0.2, 0.3); col: "#8b5a2b"; castsShadows: false }
-                    Prim { source: "#Sphere"; y: 96; scale: Qt.vector3d(0.5, 0.48, 0.48); col: "#8b5a2b" }
-                    Prim { source: "#Sphere"; y: 91; z: 15; scale: Qt.vector3d(0.38, 0.3, 0.24); col: "#ecc9a0"; castsShadows: false }
-                    Prim { source: "#Sphere"; x: -28; y: 98; scale: Qt.vector3d(0.2, 0.2, 0.1); col: "#ecc9a0"; castsShadows: false }
-                    Prim { source: "#Sphere"; x: 28; y: 98; scale: Qt.vector3d(0.2, 0.2, 0.1); col: "#ecc9a0"; castsShadows: false }
-                    Prim { source: "#Sphere"; x: -8; y: 101; z: 22; scale: Qt.vector3d(0.07, 0.08, 0.05); col: "#2d2840"; castsShadows: false }
-                    Prim { source: "#Sphere"; x: 8; y: 101; z: 22; scale: Qt.vector3d(0.07, 0.08, 0.05); col: "#2d2840"; castsShadows: false }
-                    Prim { source: "#Cylinder"; y: 113; scale: Qt.vector3d(0.5, 0.09, 0.5); col: pawn.col; castsShadows: false }
-                    Prim { source: "#Cylinder"; y: 40; z: -32; eulerRotation.x: -55; scale: Qt.vector3d(0.07, 0.55, 0.07); col: "#8b5a2b"; castsShadows: false }
+                y: 94
+                eulerRotation.y: Math.sin(pawn.t * 0.7) * 28 * (1 - pawn.scuttle)
+                eulerRotation.x: pawn.sad * 18 - pawn.cheer * 10
+                Prim { source: "#Sphere"; scale: Qt.vector3d(0.37, 0.37, 0.37); col: "#ffdcb8" }
+                Prim { source: "#Sphere"; y: -1; z: 18; scale: Qt.vector3d(0.08, 0.08, 0.08); col: "#f4b78e"; castsShadows: false }
+                Prim { source: "#Sphere"; x: 7; y: 5; z: 16; scale: Qt.vector3d(0.06, 0.07 * pawn.blink, 0.04); col: "#2d2840"; castsShadows: false }
+                Prim { source: "#Cylinder"; x: -7; y: 5; z: 17; eulerRotation.x: 90; scale: Qt.vector3d(0.11, 0.02, 0.11); col: "#2d2840"; castsShadows: false }
+                Prim { source: "#Cylinder"; y: 9; eulerRotation.z: -18; scale: Qt.vector3d(0.38, 0.015, 0.38); col: "#2d2840"; castsShadows: false }
+                Prim { source: "#Sphere"; y: -11; z: 7; scale: Qt.vector3d(0.3, 0.2 + pawn.cheer * 0.03, 0.22); col: "#6b3e1e" }
+                Prim { source: "#Cube"; y: -5; z: 18; scale: Qt.vector3d(0.12 + pawn.cheer * 0.06, 0.02, 0.02); col: "#7a2e1e"; castsShadows: false }
+                Node {
+                    y: 17 + pawn.cheer * 22 * Math.abs(Math.sin(pawn.t * 9))
+                    x: pawn.cheer * 16
+                    eulerRotation.z: -pawn.cheer * 25
+                    Prim { source: "#Cylinder"; scale: Qt.vector3d(0.6, 0.04, 0.6); col: "#2b2540" }
+                    Prim { source: "#Cylinder"; y: 1.5; scale: Qt.vector3d(0.62, 0.02, 0.62); col: "#ffcc33"; castsShadows: false }
+                    Prim { source: "#Cylinder"; y: 9; scale: Qt.vector3d(0.36, 0.17, 0.36); col: "#2b2540" }
+                    Repeater3D { model: 3
+                        Node { eulerRotation.y: index * 120
+                            Prim { source: "#Cube"; y: 6; z: 25; eulerRotation.x: -55; scale: Qt.vector3d(0.38, 0.13, 0.03); col: "#2b2540"; castsShadows: false } } }
+                    Prim { source: "#Sphere"; y: 9; z: 18; scale: Qt.vector3d(0.08, 0.08, 0.04); col: "white"; castsShadows: false }
+                }
+            }
+        }
+
+        // ---- Polly the parrot: crest, cheeks, hooked beak, long tail; bobs and tilts her head, flaps to fly
+        Node {
+            visible: pawn.character === "parrot"
+            y: 16 + pawn.hop + (pawn.flap > 0 ? 0 : Math.abs(Math.sin(pawn.t * 2.2)) * 3)
+            eulerRotation.x: pawn.flap * 28 - pawn.sad * 6
+            property real wing: pawn.flap > 0 ? 45 + 55 * Math.sin(pawn.t * 26)
+                              : pawn.cheer > 0.05 ? 70 + 40 * Math.sin(pawn.t * 22) : 6 + 5 * Math.sin(pawn.t * 1.8)
+            Repeater3D { model: 2
+                Node { x: index ? 8 : -8; y: 14; visible: pawn.flap < 0.5
+                    Prim { source: "#Cylinder"; y: -6; scale: Qt.vector3d(0.04, 0.16, 0.04); col: "#f59e0b"; castsShadows: false }
+                    Prim { source: "#Cube"; y: -13; z: 4; scale: Qt.vector3d(0.1, 0.03, 0.14); col: "#f59e0b"; castsShadows: false } } }
+            Node { y: 32; z: -16; eulerRotation.x: -38 + Math.sin(pawn.t * 3) * 6
+                Repeater3D { model: 3
+                    Prim { source: "#Cube"; y: -22; x: (index - 1) * 5; eulerRotation.z: (index - 1) * 14; scale: Qt.vector3d(0.08, 0.5, 0.025)
+                           col: index === 1 ? Qt.darker(pawn.col, 1.3) : (index ? "#ffd43b" : "#3a86ff"); castsShadows: false } } }
+            Prim { source: "#Sphere"; y: 52; scale: Qt.vector3d(0.5, 0.64, 0.46); col: pawn.col }
+            Prim { source: "#Sphere"; y: 47; z: 13; scale: Qt.vector3d(0.32, 0.44, 0.2); col: "#ffe066"; castsShadows: false }
+            Repeater3D { model: 2
+                Node { x: index ? 22 : -22; y: 70; eulerRotation.z: (index ? -1 : 1) * parent.wing
+                    Prim { source: "#Sphere"; y: -16; scale: Qt.vector3d(0.12, 0.44, 0.32); col: Qt.darker(pawn.col, 1.2) }
+                    Prim { source: "#Sphere"; y: -34; z: -4; scale: Qt.vector3d(0.08, 0.2, 0.22); col: index ? "#3a86ff" : "#ffd43b"; castsShadows: false } } }
+            Node { y: 96; z: 4
+                   eulerRotation.z: Math.sin(pawn.t * 1.7) * 14
+                   eulerRotation.y: Math.sin(pawn.t * 0.9) * 30 * (1 - pawn.flap)
+                   eulerRotation.x: pawn.sad * 15
+                Prim { source: "#Sphere"; scale: Qt.vector3d(0.38, 0.38, 0.38); col: Qt.lighter(pawn.col, 1.15) }
+                Repeater3D { model: 2
+                    Node { x: index ? 11 : -11; y: 3; z: 13
+                        Prim { source: "#Sphere"; y: -6; scale: Qt.vector3d(0.13, 0.12, 0.06); col: "white"; castsShadows: false }
+                        Prim { source: "#Sphere"; y: 3; scale: Qt.vector3d(0.12, 0.12 * pawn.blink, 0.1); col: "white"; castsShadows: false }
+                        Prim { source: "#Sphere"; y: 3; z: 4; scale: Qt.vector3d(0.06, 0.06 * pawn.blink, 0.05); col: "#2d2840"; castsShadows: false } } }
+                Prim { source: "#Cone"; y: -2; z: 19; eulerRotation.x: 105; scale: Qt.vector3d(0.15, 0.24, 0.15); col: "#ffb703"; castsShadows: false }
+                Prim { source: "#Cone"; y: -8; z: 16; eulerRotation.x: 80 + pawn.cheer * 25 * Math.abs(Math.sin(pawn.t * 14)); scale: Qt.vector3d(0.1, 0.14, 0.1); col: "#e09400"; castsShadows: false }
+                Repeater3D { model: 3
+                    Prim { source: "#Cone"; y: 16; z: -2 - index * 4; eulerRotation.x: -25 - index * 12; eulerRotation.z: (index - 1) * 10
+                           scale: Qt.vector3d(0.08, 0.22, 0.08); col: index === 1 ? "#ff5d5d" : "#ffcc33"; castsShadows: false } }
+            }
+        }
+
+        // ---- Crabby: shell with spots, snapping pincers, wobbly eye stalks, six scuttling legs
+        Node {
+            visible: pawn.character === "crab"
+            y: 16 + pawn.hop - pawn.sad * 2
+            x: Math.sin(pawn.t * (pawn.scuttle > 0 ? 18 : 1.5)) * (pawn.scuttle > 0 ? 3 : 1.2)
+            property real snap: Math.abs(Math.sin(pawn.t * (pawn.cheer > 0.05 ? 14 : 2.4)))
+            Repeater3D { model: 6
+                Node { x: (index % 2 ? 1 : -1) * 32; y: 24; z: -20 + Math.floor(index / 2) * 18
+                       eulerRotation.z: (index % 2 ? -1 : 1) * (25 + 20 * Math.sin(pawn.t * (pawn.scuttle > 0 ? 22 : 3) + index * 1.3))
+                    Prim { source: "#Cube"; x: (index % 2 ? 1 : -1) * 15; scale: Qt.vector3d(0.32, 0.06, 0.06); col: Qt.darker(pawn.col, 1.25); castsShadows: false }
+                    Node { x: (index % 2 ? 1 : -1) * 30; eulerRotation.z: (index % 2 ? -1 : 1) * -70
+                        Prim { source: "#Cube"; x: (index % 2 ? 1 : -1) * 10; scale: Qt.vector3d(0.24, 0.05, 0.05); col: Qt.darker(pawn.col, 1.4); castsShadows: false } } } }
+            Prim { source: "#Sphere"; y: 30; scale: Qt.vector3d(0.95, 0.44, 0.72); col: pawn.col }
+            Prim { source: "#Sphere"; y: 37; z: -4; scale: Qt.vector3d(0.76, 0.3, 0.56); col: Qt.lighter(pawn.col, 1.12); castsShadows: false }
+            Repeater3D { model: 4
+                Prim { source: "#Sphere"; x: [-22, 18, -4, 28][index]; y: 44; z: [-8, -14, 2, 4][index]; scale: Qt.vector3d(0.09, 0.05, 0.09)
+                       col: Qt.lighter(pawn.col, 1.4); castsShadows: false } }
+            Prim { source: "#Cube"; y: 22 + pawn.cheer * 2; z: 34; scale: Qt.vector3d(0.2 + pawn.cheer * 0.1, 0.03, 0.02); col: "#2d2840"; castsShadows: false }
+            Repeater3D { model: 2
+                Node { x: index ? 40 : -40; y: 34; z: 16
+                       eulerRotation.z: (index ? -1 : 1) * (15 + pawn.cheer * 70)
+                       eulerRotation.x: -8 + Math.sin(pawn.t * 2 + index) * 8
+                    Prim { source: "#Cylinder"; x: (index ? 1 : -1) * 10; y: 7; eulerRotation.z: (index ? -1 : 1) * 55; scale: Qt.vector3d(0.09, 0.28, 0.09); col: Qt.darker(pawn.col, 1.1) }
+                    Node { x: (index ? 1 : -1) * 24; y: 18; z: 6
+                        Prim { source: "#Sphere"; scale: Qt.vector3d(0.32, 0.25, 0.26); col: Qt.lighter(pawn.col, 1.08) }
+                        Node { y: 6; z: 10; eulerRotation.x: -(10 + parent.parent.parent.snap * 30)
+                            Prim { source: "#Cube"; z: 9; scale: Qt.vector3d(0.12, 0.07, 0.24); col: Qt.lighter(pawn.col, 1.08); castsShadows: false } }
+                        Prim { source: "#Cube"; y: -5; z: 17; scale: Qt.vector3d(0.11, 0.06, 0.2); col: Qt.lighter(pawn.col, 1.08); castsShadows: false } } } }
+            Repeater3D { model: 2
+                Node { x: index ? 13 : -13; y: 44; z: 18
+                       eulerRotation.z: Math.sin(pawn.t * 2.6 + index * 2) * 16
+                       eulerRotation.x: Math.sin(pawn.t * 1.9 + index) * 10
+                    Prim { source: "#Cylinder"; y: 14; scale: Qt.vector3d(0.05, 0.28, 0.05); col: Qt.darker(pawn.col, 1.2); castsShadows: false }
+                    Prim { source: "#Sphere"; y: 31; scale: Qt.vector3d(0.15, 0.15 * pawn.blink, 0.15); col: "white"; castsShadows: false }
+                    Prim { source: "#Sphere"; y: 32; z: 6; scale: Qt.vector3d(0.08, 0.08 * pawn.blink, 0.06); col: "#2d2840"; castsShadows: false } } }
+        }
+
+        // ---- Cheeky Monkey: bandana, big ears, muzzle, curly tail; scratches his head, flips between squares
+        Node {
+            visible: pawn.character === "monkey"
+            y: 16 + pawn.hop - pawn.sad * 3
+            Node {
+                y: 55; eulerRotation.x: pawn.spin
+                Node { y: -55
                     Repeater3D { model: 2
-                        Prim { source: "#Cylinder"; x: index ? 30 : -30; y: 72 + 8 * Math.sin(root.time * 4 + index * 3)
-                               eulerRotation.z: (index ? -1 : 1) * (40 + 20 * Math.sin(root.time * 4 + index * 3))
-                               scale: Qt.vector3d(0.09, 0.4, 0.09); col: "#8b5a2b"; castsShadows: false } }
+                        Node { x: index ? 9 : -9; y: 30; eulerRotation.x: (index ? 1 : -1) * pawn.swing * 40
+                            Prim { source: "#Cylinder"; y: -12; scale: Qt.vector3d(0.12, 0.26, 0.12); col: "#8b5a2b" }
+                            Prim { source: "#Sphere"; y: -26; z: 5; scale: Qt.vector3d(0.14, 0.08, 0.22); col: "#ecc9a0"; castsShadows: false } } }
+                    Prim { source: "#Sphere"; y: 46; scale: Qt.vector3d(0.5, 0.6, 0.46); col: "#8b5a2b" }
+                    Prim { source: "#Sphere"; y: 44; z: 13; scale: Qt.vector3d(0.32, 0.42, 0.22); col: "#ecc9a0"; castsShadows: false }
+                    Repeater3D { model: 6
+                        Prim { source: "#Sphere"; castsShadows: false; col: "#8b5a2b"
+                               x: Math.sin(pawn.t * 2.2 + index * 0.6) * index * 2.5
+                               y: 30 + index * 9 - (index > 3 ? (index - 3) * 9 : 0)
+                               z: -22 - index * 6 + (index > 3 ? (index - 3) * 12 : 0)
+                               scale: Qt.vector3d(0.09, 0.09, 0.09) } }
+                    Repeater3D { model: 2
+                        Node { x: index ? 22 : -22; y: 62
+                               property bool scratching: index === 1 && pawn.scuttle === 0 && pawn.cheer < 0.05 && Math.sin(pawn.t * 0.45) > 0.7
+                               eulerRotation.x: pawn.cheer > 0.05 ? -165 * pawn.cheer
+                                               : scratching ? -150 : (index ? -1 : 1) * pawn.swing * 50
+                               eulerRotation.z: (index ? -1 : 1) * (scratching ? -25 + 12 * Math.sin(pawn.t * 18) : 22 + pawn.cheer * 15)
+                            Prim { source: "#Cylinder"; y: -16; scale: Qt.vector3d(0.1, 0.32, 0.1); col: "#8b5a2b" }
+                            Prim { source: "#Sphere"; y: -34; scale: Qt.vector3d(0.11, 0.11, 0.11); col: "#ecc9a0"; castsShadows: false } } }
+                    Node { y: 90; eulerRotation.z: Math.sin(pawn.t * 2.3) * 9; eulerRotation.x: pawn.sad * 16
+                        Prim { source: "#Sphere"; scale: Qt.vector3d(0.48, 0.46, 0.46); col: "#8b5a2b" }
+                        Prim { source: "#Sphere"; y: -3; z: 13; scale: Qt.vector3d(0.38, 0.3, 0.24); col: "#ecc9a0"; castsShadows: false }
+                        Prim { source: "#Sphere"; y: -9; z: 19; scale: Qt.vector3d(0.26, 0.17, 0.18); col: "#ecc9a0"; castsShadows: false }
+                        Repeater3D { model: 2
+                            Node { x: index ? 26 : -26; y: 3
+                                Prim { source: "#Sphere"; scale: Qt.vector3d(0.19, 0.19, 0.08); col: "#8b5a2b" }
+                                Prim { source: "#Sphere"; z: 2; scale: Qt.vector3d(0.11, 0.11, 0.06); col: "#ecc9a0"; castsShadows: false } } }
+                        Repeater3D { model: 2
+                            Node { x: index ? 8 : -8; y: 5; z: 20
+                                Prim { source: "#Sphere"; scale: Qt.vector3d(0.1, 0.1 * pawn.blink, 0.06); col: "white"; castsShadows: false }
+                                Prim { source: "#Sphere"; z: 3; scale: Qt.vector3d(0.05, 0.05 * pawn.blink, 0.04); col: "#2d2840"; castsShadows: false } } }
+                        Prim { source: "#Cube"; y: -13 + pawn.sad * 2; z: 27; scale: Qt.vector3d(0.12 + pawn.cheer * 0.08, 0.02 + pawn.cheer * 0.03, 0.02); col: "#5a2d1a"; castsShadows: false }
+                        Prim { source: "#Cylinder"; y: 13; scale: Qt.vector3d(0.5, 0.08, 0.5); col: pawn.col; castsShadows: false }
+                        Repeater3D { model: 2
+                            Prim { source: "#Cube"; y: 12 - index * 4; z: -25; eulerRotation.x: 30 + index * 25 + Math.sin(pawn.t * 4) * 8
+                                   scale: Qt.vector3d(0.08, 0.04, 0.2); col: pawn.col; castsShadows: false } }
+                    }
                 }
             }
         }
@@ -682,25 +789,20 @@ class CityBuilder:
     def _plots(self) -> str:
         """The buildings behind every square that isn't for sale: shops, an arcade, a bank, a jail..."""
         out = []
-        looks = {"map": ("#8ecae6", 9.0, "#1f6fb8"), "game": ("#c084fc", 11.0, "#ff00d4"), "chest": ("#f6bd60", 13.0, "#ffcc33")}
+        looks = {"map": ("#8ecae6", 9.0, "#1f6fb8"), "game": ("#c084fc", 11.0, "#ff00d4")}
         rng = random.Random(9)
         for sq in self.squares:
+            if sq.kind not in looks:
+                continue
             x, z = self.lot_xz(sq.index)
             side = sq.index // (self.geo.side - 1)
             ox, oz = self.outward(side)
-            if sq.kind in looks:
-                col, hgt, glow = looks[sq.kind]
-                w, d = (5.4, 8.0) if side in (0, 2) else (8.0, 5.4)
-                out.append(f'Building {{ position: {v3(x, BOARD_TOP, z)}; w: {w}; d: {d}; h: {hgt}; col: "{col}" }}\n')
-                fx, fz = x + ox * 4.1, z + oz * 4.1
-                sw = (4.6, 1.1, 0.25) if side in (0, 2) else (0.25, 1.1, 4.6)
-                out.append(_box((fx, BOARD_TOP + 4.4, fz), sw, glow, "glow: 0.7; castsShadows: false"))
-                aw = (5.0, 0.2, 1.6) if side in (0, 2) else (1.6, 0.2, 5.0)
-                out.append(_box((x + ox * 4.6, BOARD_TOP + 3.0, z + oz * 4.6), aw, rng.choice(SHIRTS), "castsShadows: false"))
-            elif sq.kind != "word":  # the four big corner buildings
-                hgt = {"start": 26.0, "brig": 16.0, "bay": 30.0, "kraken": 22.0}[sq.kind]
-                col = {"start": "#a0c4ff", "brig": "#9ca3af", "bay": "#ffd6a5", "kraken": "#bdb2ff"}[sq.kind]
-                out.append(f'Building {{ position: {v3(x, BOARD_TOP, z)}; w: 9.0; d: 9.0; h: {hgt}; col: "{col}" }}\n')
+            col, hgt, glow = looks[sq.kind]
+            out.append(f'Building {{ position: {v3(x, BOARD_TOP, z)}; w: 5.4; d: 5.4; h: {hgt}; col: "{col}" }}\n')
+            sw = (4.4, 1.0, 0.25) if side in (0, 2) else (0.25, 1.0, 4.4)
+            out.append(_box((x + ox * 2.85, BOARD_TOP + 4.4, z + oz * 2.85), sw, glow, "glow: 0.7; castsShadows: false"))
+            aw = (5.0, 0.2, 1.2) if side in (0, 2) else (1.2, 0.2, 5.0)
+            out.append(_box((x + ox * 3.2, BOARD_TOP + 3.0, z + oz * 3.2), aw, rng.choice(SHIRTS), "castsShadows: false"))
         return "".join(out)
 
     def _roads(self) -> str:
@@ -754,6 +856,8 @@ class CityBuilder:
                 width = rng.uniform(8.0, 13.0)
                 c = u + width / 2
                 u += width + rng.uniform(0.6, 1.6)
+                if c + width / 2 > front + 12.5:
+                    break  # leave room for the city blocks beyond
                 if abs(c) < 6.0 + width / 2:
                     continue  # the side street
                 depth = rng.uniform(10.0, 14.0)
@@ -765,8 +869,8 @@ class CityBuilder:
                     x, z, w, d = front + depth / 2, c, depth, width
                 else:
                     x, z, w, d = -front - depth / 2, c, depth, width
-                if side != "s" and z < QUAY_Z + depth / 2 + 1:
-                    continue
+                if side != "s" and (z - width / 2 < QUAY_Z + 1 or z + width / 2 > front - 0.5):
+                    continue  # the harbour, or the corner the south row already fills
                 out.append(f'Building {{ position: {v3(x, 0, z)}; w: {w:.2f}; d: {d:.2f}; h: {hgt:.2f}; col: "{col}" }}\n')
                 if rng.random() < 0.5:  # a shop awning on the pavement side
                     if side == "s":
@@ -1065,20 +1169,20 @@ class CityView(QQuickWidget if HAVE_QUICK else object):
 
     def set_pawn(self, k: int, visible: bool, pos=(0, 0, 0), yaw: float = 0.0, character: str = "captain",
                  color: str = "red", flap: float = 0.0, spin: float = 0.0, scuttle: float = 0.0, active: bool = False,
-                 on_base: bool = True) -> None:
+                 on_base: bool = True, step: float = 0.0, cheer: float = 0.0, sad: float = 0.0) -> None:
         o = self.pawns[k]
         o.setProperty("visible", visible)
         if not visible:
             return
         o.setProperty("position", QVector3D(pos[0] * 100, pos[1] * 100, pos[2] * 100))
         o.setProperty("eulerRotation", QVector3D(0, yaw, 0))
-        o.setProperty("character", character)
-        o.setProperty("col", QColor(color))
-        o.setProperty("flap", flap)
-        o.setProperty("spin", spin)
-        o.setProperty("scuttle", scuttle)
-        o.setProperty("active", active)
-        o.setProperty("onBase", on_base)
+        if o.property("character") != character:
+            o.setProperty("character", character)
+            o.setProperty("col", QColor(color))
+            o.setProperty("seed", k * 1.7)
+        for name, value in (("flap", flap), ("spin", spin), ("scuttle", scuttle), ("active", active), ("onBase", on_base),
+                            ("step", step), ("cheer", cheer), ("sad", sad)):
+            o.setProperty(name, value)
 
     def set_die(self, k: int, visible: bool, pos=(0, 0, 0), rot=None, kind: int = 0) -> None:
         o = self.dice[k]
