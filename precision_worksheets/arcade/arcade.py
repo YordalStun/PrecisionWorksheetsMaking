@@ -48,8 +48,10 @@ from .games import (
     draw_train_engine,
 )
 from .pirate_island import draw_pirate_icon
+from .pirate_opoly import draw_opoly_icon
 
-FEATURED = "pirate"
+FEATURED = ("opoly", "pirate")  # the big double-width tiles
+NEWEST = "opoly"
 
 
 @dataclass(frozen=True)
@@ -66,6 +68,7 @@ class GameInfo:
 # Order = order on the hub. Keys and metrics of the first five match the
 # original games, so earlier saved scores still count.
 GAMES: list[GameInfo] = [
+    GameInfo("opoly", "Pirate-opoly", "The big 3D city board game!", " gold", False, "#7c3aed", "#c084fc"),
     GameInfo("pirate", "Pirate Island", "Roll the die, read words, build huts!", " coins", False, "#0b7a75", "#3cc9b5"),
     GameInfo("flash", "Rocket Blitz", "Read fast, blast off!", "/min", False, "#5b4bd6", "#9b7cf0"),
     GameInfo("pop", "Bubble Pop", "Pop the right word", "/8", False, "#2fa8e6", "#7fd6ff"),
@@ -80,7 +83,9 @@ GAMES_BY_KEY = {g.key: g for g in GAMES}
 
 def draw_game_icon(p: QPainter, key: str, cx: float, cy: float, s: float, t: float) -> None:
     """The picture on each hub tile (s = rough size of the picture)."""
-    if key == "pirate":
+    if key == "opoly":
+        draw_opoly_icon(p, cx, cy, s * 1.35, t)
+    elif key == "pirate":
         draw_pirate_icon(p, cx, cy, s * 1.35, t)
     elif key == "flash":
         for i in range(5):
@@ -157,10 +162,10 @@ class HubCanvas(QWidget):
         if self.isVisible():
             self.update()
 
-    # Layout in design space: a 5 x 2 grid - the featured game takes two cells, so 8 games + Surprise fill it.
+    # Layout in design space: a 6 x 2 grid - the two featured games take two cells each.
     def _tile_rects(self) -> list[tuple[str, QRectF]]:
         keys = [g.key for g in GAMES] + ["surprise"]
-        cols, rows = 5, 2
+        cols, rows = 6, 2
         top = 120 if self.compact else 205
         gap = 18
         tw = (W - 40 - gap * (cols - 1)) / cols
@@ -168,7 +173,7 @@ class HubCanvas(QWidget):
         out = []
         cell = 0
         for k in keys:
-            span = 2 if k == FEATURED else 1
+            span = 2 if k in FEATURED else 1
             r, c = divmod(cell, cols)
             out.append((k, QRectF(20 + c * (tw + gap), top + r * (th + gap), tw * span + gap * (span - 1), th)))
             cell += span
@@ -295,7 +300,7 @@ class HubCanvas(QWidget):
             text(p, f"Best {best:g}{info.metric}", 0, below_top + below_h * 0.84, 13, INK, max_w=rr.width() - 20)
         else:
             text(p, blurb, 0, below_top + below_h * 0.7, 14, INK, max_w=rr.width() - 20)
-        if key == FEATURED:
+        if key == NEWEST:
             p.save()
             p.translate(rr.left() + 36, rr.top() + 32)
             p.rotate(-14 + math.sin(self.t * 3) * 5)

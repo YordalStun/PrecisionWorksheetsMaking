@@ -127,7 +127,23 @@ Arcade buttons. Esc goes back to the hub. Scores are saved per child, shown
 on the tiles (best score + stars), in the History tab's **Games played**
 list, and in the Excel export.
 
-- **Pirate Island** *(new, 3D)* - a Monopoly-style board game for 1-4
+- **Pirate-opoly** *(new, full 3D city)* - the big version: a Monopoly-
+  style game for 1-4 players whose board is a busy 3D city (streets, cars,
+  buses, people, a harbour with pirate ships, the Kraken and a volcano
+  island). The camera follows your pawn at street level - Captain, Polly
+  Parrot, Crabby or Cheeky Monkey, each moving their own way - and rises to
+  a bird's-eye view of the whole board at the start of each round. Start
+  with 20 gold; read a word to BUY its square, then build a house, a hotel
+  and a castle (with a crown) there. Land on another pirate's square and
+  pay them rent - reading the word halves it; a full colour set doubles
+  it. Collect magic dice (golden 4-6, double, steering, snail 1-3) and
+  magic shells, open treasure chests, play quick 25-second versions of the
+  arcade games on the GAME squares for gold and dice, dodge the Kraken
+  (straight to the brig - read a word to escape) and scoop the pot at
+  Treasure Bay. Richest pirate wins (about 10 minutes). It needs the
+  computer's graphics card; on a slow machine it turns shadows off by
+  itself to stay smooth.
+- **Pirate Island** *(3D)* - a Monopoly-style board game for 1-4
   players on a 3D island in the sea. Roll the tumbling die and hop your
   pirate pawn round the island; land on a word and read it out loud (a
   grown-up taps *Got it!*) to earn a gold coin and build a hut in your
@@ -151,9 +167,11 @@ list, and in the Excel export.
   the train (faint letters show what goes where), say it, and wave it off.
 - **Surprise me!** picks one at random.
 
-The games are drawn with QPainter in `precision_worksheets/arcade/`
+The games are drawn with QPainter (Pirate-opoly's city with Qt Quick 3D) in `precision_worksheets/arcade/`
 (`engine.py` = shared game loop and effects, `games.py` = the games,
 `pirate_island.py` = the 3D board game and its small perspective camera,
+`pirate_opoly.py` = Pirate-opoly's rules and screens, `opoly_city.py` = its
+3D city, drawn on the graphics card with Qt Quick 3D,
 `arcade.py` = hub and window, `sound.py` = sound effects) and scale to fill
 whatever size the window is. Scores from before the arcade redesign still
 count (the original five games kept their keys).

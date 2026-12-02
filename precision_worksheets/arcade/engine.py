@@ -511,7 +511,11 @@ class GameCanvas(QWidget):
         p.restore()
 
     def paintEvent(self, _event) -> None:
-        p = QPainter(self)
+        self.paint_frame(self)
+
+    def paint_frame(self, device) -> None:
+        """Paints the whole game onto `device` (the canvas itself, or an overlay laid over a 3D view)."""
+        p = QPainter(device)
         p.setRenderHint(QPainter.Antialiasing)
         p.setRenderHint(QPainter.TextAntialiasing)
         s, ox, oy = self._transform()

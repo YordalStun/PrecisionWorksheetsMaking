@@ -16,10 +16,7 @@ python -m pip install pyinstaller
 
 echo.
 echo Building PrecisionWorksheetMaker.exe ...
-pyinstaller --noconfirm --onefile --windowed --name "PrecisionWorksheetMaker" ^
-    --add-data "precision_worksheets/assets;precision_worksheets/assets" ^
-    --hidden-import PySide6.QtMultimedia ^
-    run.py
+pyinstaller --noconfirm PrecisionWorksheetMaker.spec
 
 echo.
 echo Done. Find PrecisionWorksheetMaker.exe inside the "dist" folder.

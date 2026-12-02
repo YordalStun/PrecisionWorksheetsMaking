@@ -16,6 +16,7 @@ from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 
 from . import sound
 from .pirate_island import PirateIsland
+from .pirate_opoly import PirateOpoly
 from .engine import (
     BAD,
     GOLD,
@@ -1118,5 +1119,5 @@ class WordCatcher(GameCanvas):
 
 GAME_CLASSES: dict[str, type[GameCanvas]] = {
     cls.key_name: cls
-    for cls in (PirateIsland, RocketBlitz, BubblePop, MemoryMatch, PeekabooOwl, LetterTrain, WhackAWord, WordCatcher)
+    for cls in (PirateOpoly, PirateIsland, RocketBlitz, BubblePop, MemoryMatch, PeekabooOwl, LetterTrain, WhackAWord, WordCatcher)
 }

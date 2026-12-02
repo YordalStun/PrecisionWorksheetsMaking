@@ -246,75 +246,93 @@ class IslandGame:
 # Board geometry: a 780 x 780 "texture" laid flat on the island, 100 units = 1 world unit
 # ---------------------------------------------------------------------------
 
-TEX = 780.0
 CORNER = 140.0
 CELL = 100.0
 BAND = 26.0
-HALF = TEX / 200.0
 SEA_Y = -0.5
-_CORNER_XY = {0: (640.0, 640.0), 1: (0.0, 640.0), 2: (0.0, 0.0), 3: (640.0, 0.0)}
 
 
-def square_rect(i: int) -> QRectF:
-    side, pos = divmod(i, SIDE - 1)
-    if pos == 0:
-        x, y = _CORNER_XY[side]
-        return QRectF(x, y, CORNER, CORNER)
-    if side == 0:
-        return QRectF(640 - CELL * pos, 640, CELL, CORNER)
-    if side == 1:
-        return QRectF(0, 640 - CELL * pos, CORNER, CELL)
-    if side == 2:
-        return QRectF(140 + CELL * (pos - 1), 0, CELL, CORNER)
-    return QRectF(640, 140 + CELL * (pos - 1), CORNER, CELL)
+class Geo:
+    """Board layout for a square island `side` cells across: a texture laid flat on the island,
+    100 texture units = 1 world unit."""
+
+    def __init__(self, side: int):
+        self.side = side
+        self.n = 4 * (side - 1)
+        self.tex = 2 * CORNER + CELL * (side - 2)
+        self.half = self.tex / 200.0
+        far = self.tex - CORNER
+        self.corner_xy = {0: (far, far), 1: (0.0, far), 2: (0.0, 0.0), 3: (far, 0.0)}
+        self.tex_quad = QPolygonF([QPointF(0, 0), QPointF(self.tex, 0), QPointF(self.tex, self.tex),
+                                   QPointF(0, self.tex)])
+
+    def square_rect(self, i: int) -> QRectF:
+        side, pos = divmod(i, self.side - 1)
+        far = self.tex - CORNER
+        if pos == 0:
+            x, y = self.corner_xy[side]
+            return QRectF(x, y, CORNER, CORNER)
+        if side == 0:
+            return QRectF(far - CELL * pos, far, CELL, CORNER)
+        if side == 1:
+            return QRectF(0, far - CELL * pos, CORNER, CELL)
+        if side == 2:
+            return QRectF(CORNER + CELL * (pos - 1), 0, CELL, CORNER)
+        return QRectF(far, CORNER + CELL * (pos - 1), CORNER, CELL)
+
+    def band_rect(self, i: int) -> QRectF:
+        """Colour stripe: along the far edge on the top/bottom rows, the inner edge on the side columns
+        (so huts standing on it never hide a word from the camera)."""
+        r = self.square_rect(i).adjusted(9, 9, -9, -9)
+        side = i // (self.side - 1)
+        if side in (0, 2):
+            return QRectF(r.x(), r.y(), r.width(), BAND - 4)
+        if side == 1:
+            return QRectF(r.right() - BAND + 4, r.y(), BAND - 4, r.height())
+        return QRectF(r.x(), r.y(), BAND - 4, r.height())
+
+    def word_area(self, i: int) -> QRectF:
+        r = self.square_rect(i).adjusted(6, 6, -6, -6)
+        side = i // (self.side - 1)
+        if side in (0, 2):
+            return r.adjusted(0, BAND, 0, 0)
+        if side == 1:
+            return r.adjusted(0, 0, -BAND, 0)
+        return r.adjusted(BAND, 0, 0, 0)
+
+    def tex_to_world(self, tx: float, ty: float) -> tuple[float, float]:
+        return tx / 100.0 - self.half, ty / 100.0 - self.half
+
+    def pawn_spot(self, i: int, slot: int = 0, crowd: int = 1) -> tuple[float, float]:
+        r = self.square_rect(i)
+        x, z = self.tex_to_world(r.center().x(), r.center().y())
+        side, pos = divmod(i, self.side - 1)
+        if pos and side in (0, 2):
+            z += 0.2
+        if crowd > 1:
+            dx, dz = ((-0.18, -0.13), (0.18, -0.13), (-0.18, 0.2), (0.18, 0.2))[slot % 4]
+            x, z = x + dx, z + dz
+        return x, z
+
+    def hut_spots(self, i: int, count: int) -> list[tuple[float, float]]:
+        b = self.band_rect(i)
+        x, z = self.tex_to_world(b.center().x(), b.center().y())
+        if count == 1:
+            return [(x, z)]
+        if i // (self.side - 1) in (0, 2):
+            return [(x - 0.22, z), (x + 0.22, z)]
+        return [(x, z - 0.22), (x, z + 0.22)]
 
 
-def band_rect(i: int) -> QRectF:
-    """Colour stripe: along the far edge on the top/bottom rows, the inner edge on the side columns
-    (so huts standing on it never hide a word from the camera)."""
-    r = square_rect(i).adjusted(9, 9, -9, -9)
-    side = i // (SIDE - 1)
-    if side in (0, 2):
-        return QRectF(r.x(), r.y(), r.width(), BAND - 4)
-    if side == 1:
-        return QRectF(r.right() - BAND + 4, r.y(), BAND - 4, r.height())
-    return QRectF(r.x(), r.y(), BAND - 4, r.height())
-
-
-def word_area(i: int) -> QRectF:
-    r = square_rect(i).adjusted(6, 6, -6, -6)
-    side = i // (SIDE - 1)
-    if side in (0, 2):
-        return r.adjusted(0, BAND, 0, 0)
-    if side == 1:
-        return r.adjusted(0, 0, -BAND, 0)
-    return r.adjusted(BAND, 0, 0, 0)
-
-
-def tex_to_world(tx: float, ty: float) -> tuple[float, float]:
-    return tx / 100.0 - HALF, ty / 100.0 - HALF
-
-
-def pawn_spot(i: int, slot: int = 0, crowd: int = 1) -> tuple[float, float]:
-    r = square_rect(i)
-    x, z = tex_to_world(r.center().x(), r.center().y())
-    side, pos = divmod(i, SIDE - 1)
-    if pos and side in (0, 2):
-        z += 0.2
-    if crowd > 1:
-        dx, dz = ((-0.18, -0.13), (0.18, -0.13), (-0.18, 0.2), (0.18, 0.2))[slot % 4]
-        x, z = x + dx, z + dz
-    return x, z
-
-
-def hut_spots(i: int, count: int) -> list[tuple[float, float]]:
-    b = band_rect(i)
-    x, z = tex_to_world(b.center().x(), b.center().y())
-    if count == 1:
-        return [(x, z)]
-    if i // (SIDE - 1) in (0, 2):
-        return [(x - 0.22, z), (x + 0.22, z)]
-    return [(x, z - 0.22), (x, z + 0.22)]
+GEO = Geo(SIDE)
+TEX = GEO.tex
+HALF = GEO.half
+square_rect = GEO.square_rect
+band_rect = GEO.band_rect
+word_area = GEO.word_area
+tex_to_world = GEO.tex_to_world
+pawn_spot = GEO.pawn_spot
+hut_spots = GEO.hut_spots
 
 
 # ---------------------------------------------------------------------------
@@ -434,7 +452,6 @@ PIPS = {
     6: ((28, 24), (72, 24), (28, 50), (72, 50), (28, 76), (72, 76)),
 }
 _UNIT = QPolygonF([QPointF(0, 0), QPointF(100, 0), QPointF(100, 100), QPointF(0, 100)])
-_TEX_QUAD = QPolygonF([QPointF(0, 0), QPointF(TEX, 0), QPointF(TEX, TEX), QPointF(0, TEX)])
 
 
 def die_face_up(rot) -> int:
@@ -525,6 +542,11 @@ class PirateIsland(GameCanvas):
                     "The most gold coins at the end wins.")
     star_thresholds = (7, 12, 17)
     player_name = ""
+    geo = GEO
+    CHEST_POS = CHEST_POS
+    DECK_POS = DECK_POS
+    PALMS = PALMS
+    TEX_SCALE = TEX_SCALE
 
     # -- setup ------------------------------------------------------------
     def start_game(self) -> None:
@@ -559,7 +581,7 @@ class PirateIsland(GameCanvas):
         rng = random.Random(7)
         self._speckles = QPainterPath()
         for _ in range(170):
-            x, y = rng.uniform(4, TEX - 4), rng.uniform(4, TEX - 4)
+            x, y = rng.uniform(4, self.geo.tex - 4), rng.uniform(4, self.geo.tex - 4)
             r = rng.uniform(1.2, 2.8)
             self._speckles.addEllipse(QPointF(x, y), r, r * 0.8)
         self._lagoon_outer = _blob(285, 392, 122, 100, rng, 11)
@@ -623,7 +645,7 @@ class PirateIsland(GameCanvas):
         self.phase = "moving"
         self.phase_t = 0.0
         self.moving = {"dir": direction, "left": steps, "t": 0.0, "hop_t": hop_t, "then": then, "h": hop_h}
-        self.highlight = (self.game.player.pos + direction * steps) % N_SQUARES
+        self.highlight = (self.game.player.pos + direction * steps) % self.geo.n
 
     def _land(self) -> None:
         self.highlight = self.game.player.pos
@@ -883,22 +905,22 @@ class PirateIsland(GameCanvas):
         if moving_me:
             m = self.moving
             u = min(1.0, m["t"] / m["hop_t"])
-            a = pawn_spot(pl.pos)
-            b = pawn_spot((pl.pos + m["dir"]) % N_SQUARES)
+            a = self.geo.pawn_spot(pl.pos)
+            b = self.geo.pawn_spot((pl.pos + m["dir"]) % self.geo.n)
             e = ease_in_out(u)
             return lerp(a[0], b[0], e), m["h"] * math.sin(math.pi * u), lerp(a[1], b[1], e)
         if idx == g.current and self.flying is not None:
             u = min(1.0, self.flying["t"] / 0.9)
-            a = pawn_spot(self.flying["from"])
-            b = pawn_spot(START)
+            a = self.geo.pawn_spot(self.flying["from"])
+            b = self.geo.pawn_spot(START)
             e = ease_in_out(u)
             return lerp(a[0], b[0], e), 2.2 * math.sin(math.pi * u), lerp(a[1], b[1], e)
-        x, z = pawn_spot(pl.pos, slot, max(1, crowd))
+        x, z = self.geo.pawn_spot(pl.pos, slot, max(1, crowd))
         return x, 0.0, z
 
     def _square_screen(self, i: int) -> tuple[float, float]:
         cam = getattr(self, "_last_cam", None) or self._camera()
-        x, z = pawn_spot(i)
+        x, z = self.geo.pawn_spot(i)
         sx, sy, _ = cam.project(x, 0.3, z)
         return sx, sy
 
@@ -917,11 +939,11 @@ class PirateIsland(GameCanvas):
     def draw_game(self, p: QPainter) -> None:
         cam = self._camera()
         self._last_cam = cam
-        board = QTransform.quadToQuad(_TEX_QUAD, QPolygonF([cam.pt(-HALF, 0, -HALF), cam.pt(HALF, 0, -HALF),
-                                                             cam.pt(HALF, 0, HALF), cam.pt(-HALF, 0, HALF)]))
+        board = QTransform.quadToQuad(self.geo.tex_quad, QPolygonF([cam.pt(-self.geo.half, 0, -self.geo.half), cam.pt(self.geo.half, 0, -self.geo.half),
+                                                             cam.pt(self.geo.half, 0, self.geo.half), cam.pt(-self.geo.half, 0, self.geo.half)]))
         self._draw_scenery(p, cam, board)
         self._draw_waves(p, cam)
-        self._draw_ship(p, cam, self._ship_state())
+        self._draw_sea_traffic(p, cam)
         if board is not None:
             p.save()
             p.setWorldTransform(board, True)
@@ -976,7 +998,7 @@ class PirateIsland(GameCanvas):
             p.save()
             p.setWorldTransform(board, True)
             p.setRenderHint(QPainter.SmoothPixmapTransform)
-            p.drawImage(QRectF(0, 0, TEX, TEX), self._board_texture())
+            p.drawImage(QRectF(0, 0, self.geo.tex, self.geo.tex), self._board_texture())
             p.restore()
 
     def _draw_waves(self, p: QPainter, cam: Camera) -> None:
@@ -1001,8 +1023,8 @@ class PirateIsland(GameCanvas):
             p.drawPath(path)
 
     def _draw_island_sides(self, p: QPainter, cam: Camera) -> None:
-        outer = [cam.pt(x, SEA_Y, z) for x, z in _rounded_square(HALF + 0.28, 0.35)]
-        inner = [cam.pt(x, SEA_Y, z) for x, z in _rounded_square(HALF + 0.02, 0.05)]
+        outer = [cam.pt(x, SEA_Y, z) for x, z in _rounded_square(self.geo.half + 0.28, 0.35)]
+        inner = [cam.pt(x, SEA_Y, z) for x, z in _rounded_square(self.geo.half + 0.02, 0.05)]
         foam = QPainterPath()
         foam.addPolygon(QPolygonF(outer))
         foam.closeSubpath()
@@ -1011,7 +1033,7 @@ class PirateIsland(GameCanvas):
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(255, 255, 255, 190))
         p.drawPath(foam)
-        h = HALF
+        h = self.geo.half
         sides = (
             ((0, 0, 1), [(-h, 0, h), (h, 0, h), (h, SEA_Y, h), (-h, SEA_Y, h)]),
             ((0, 0, -1), [(h, 0, -h), (-h, 0, -h), (-h, SEA_Y, -h), (h, SEA_Y, -h)]),
@@ -1029,16 +1051,16 @@ class PirateIsland(GameCanvas):
     # The board top is painted once in texture space (0..780) and mapped onto the island in perspective.
     def _board_texture(self) -> QImage:
         if self._board_img is None:
-            size = int(TEX * TEX_SCALE)
+            size = int(self.geo.tex * self.TEX_SCALE)
             img = QImage(size, size, QImage.Format_ARGB32_Premultiplied)
             img.fill(Qt.transparent)
             bp = QPainter(img)
             bp.setRenderHint(QPainter.Antialiasing)
             bp.setRenderHint(QPainter.TextAntialiasing)
-            bp.scale(TEX_SCALE, TEX_SCALE)
+            bp.scale(self.TEX_SCALE, self.TEX_SCALE)
             bp.setPen(QPen(INK, 4))
             bp.setBrush(SAND)
-            bp.drawRect(QRectF(0, 0, TEX, TEX))
+            bp.drawRect(QRectF(0, 0, self.geo.tex, self.geo.tex))
             bp.setPen(Qt.NoPen)
             bp.setBrush(QColor(196, 150, 84, 70))
             bp.drawPath(self._speckles)
@@ -1062,10 +1084,10 @@ class PirateIsland(GameCanvas):
             if sq.owner is not None and self.game is not None:
                 p.setPen(QPen(qc(self.game.players[sq.owner].color), 7))
                 p.setBrush(Qt.NoBrush)
-                p.drawRoundedRect(square_rect(sq.index).adjusted(9, 9, -9, -9), 10, 10)
+                p.drawRoundedRect(self.geo.square_rect(sq.index).adjusted(9, 9, -9, -9), 10, 10)
         if self.highlight is not None:
             pulse = 0.5 + 0.5 * math.sin(self.t * 7)
-            r = square_rect(self.highlight).adjusted(3, 3, -3, -3)
+            r = self.geo.square_rect(self.highlight).adjusted(3, 3, -3, -3)
             p.setPen(QPen(QColor(255, 214, 10), 7 + 4 * pulse))
             p.setBrush(QColor(255, 255, 255, int(50 + 60 * pulse)))
             p.drawRoundedRect(r, 14, 14)
@@ -1110,15 +1132,15 @@ class PirateIsland(GameCanvas):
             x += w + gap
 
     def _draw_square(self, p: QPainter, sq: Square) -> None:
-        r = square_rect(sq.index).adjusted(5, 5, -5, -5)
+        r = self.geo.square_rect(sq.index).adjusted(5, 5, -5, -5)
         fills = {"word": "#fffaf0", "map": "#f4dcae", "start": "#c9f2ff", "treasure": "#ffe7a3",
                  "cannon": "#ffd2bf", "quicksand": "#ead2a4"}
         rounded(p, r, 12, fills[sq.kind], INK, 3)
         if sq.kind == "word":
-            rounded(p, band_rect(sq.index), 7, GROUP_COLORS[sq.group], INK, 2)
-            area = word_area(sq.index)
+            rounded(p, self.geo.band_rect(sq.index), 7, GROUP_COLORS[sq.group], INK, 2)
+            area = self.geo.word_area(sq.index)
             path, _w = self._tpath(sq.word, 28, area.width() - 12)
-            side = sq.index // (SIDE - 1)
+            side = sq.index // (self.geo.side - 1)
             cy = area.center().y() - (14 if side in (0, 2) else 0)
             self._fill_path(p, path, area.center().x(), cy, INK)
         elif sq.kind == "map":
@@ -1220,8 +1242,8 @@ class PirateIsland(GameCanvas):
     # 3D objects -------------------------------------------------------------
     def _draw_shadows(self, p: QPainter, cam: Camera) -> None:
         p.setPen(Qt.NoPen)
-        items = [(CHEST_POS[0] + 0.06, CHEST_POS[1] - 0.05, 0.5, 70), (DECK_POS[0] + 0.05, DECK_POS[1] - 0.04, 0.5, 55)]
-        for x, z, _h, _lean in PALMS:
+        items = [(self.CHEST_POS[0] + 0.06, self.CHEST_POS[1] - 0.05, 0.5, 70), (self.DECK_POS[0] + 0.05, self.DECK_POS[1] - 0.04, 0.5, 55)]
+        for x, z, _h, _lean in self.PALMS:
             items.append((x + 0.06, z - 0.05, 0.22, 60))
         if self.game is not None:
             for i in range(len(self.game.players)):
@@ -1245,14 +1267,14 @@ class PirateIsland(GameCanvas):
             color = self.game.players[sq.owner].color
             grow = ease_out_back(min(1.0, (self.t - self.built_at.get(sq.index, -9)) * 2.2))
             if sq.level >= MAX_LEVEL:
-                (x, z), = hut_spots(sq.index, 1)
+                (x, z), = self.geo.hut_spots(sq.index, 1)
                 items.append((cam.project(x, 0, z)[2], lambda x=x, z=z, c=color, g=grow: self._draw_castle(p, cam, x, z, c, g)))
             else:
-                for x, z in hut_spots(sq.index, sq.level):
+                for x, z in self.geo.hut_spots(sq.index, sq.level):
                     items.append((cam.project(x, 0, z)[2], lambda x=x, z=z, c=color, g=grow: self._draw_hut(p, cam, x, z, c, g)))
-        items.append((cam.project(CHEST_POS[0], 0, CHEST_POS[1])[2], lambda: self._draw_chest(p, cam)))
-        items.append((cam.project(DECK_POS[0], 0, DECK_POS[1])[2], lambda: self._draw_deck(p, cam)))
-        for x, z, h, lean in PALMS:
+        items.append((cam.project(self.CHEST_POS[0], 0, self.CHEST_POS[1])[2], lambda: self._draw_chest(p, cam)))
+        items.append((cam.project(self.DECK_POS[0], 0, self.DECK_POS[1])[2], lambda: self._draw_deck(p, cam)))
+        for x, z, h, lean in self.PALMS:
             items.append((cam.project(x, 0, z)[2], lambda x=x, z=z, h=h, lean=lean: self._draw_palm(p, cam, x, z, h, lean)))
         if self.game is not None:
             for i, pl in enumerate(self.game.players):
@@ -1321,7 +1343,7 @@ class PirateIsland(GameCanvas):
         poly(p, flag, color, INK, 1.6)
 
     def _draw_chest(self, p: QPainter, cam: Camera) -> None:
-        x, z = CHEST_POS
+        x, z = self.CHEST_POS
         rot = rot_y(-0.35)
 
         def bands(name: str, painter: QPainter) -> None:
@@ -1363,7 +1385,7 @@ class PirateIsland(GameCanvas):
                 for yy in (25, 50, 75):
                     painter.drawLine(QPointF(4, yy), QPointF(96, yy))
 
-        draw_box(p, cam, (DECK_POS[0], 0.08, DECK_POS[1]), (0.42, 0.08, 0.3), rot_y(0.35), "#fff3d6", face)
+        draw_box(p, cam, (self.DECK_POS[0], 0.08, self.DECK_POS[1]), (0.42, 0.08, 0.3), rot_y(0.35), "#fff3d6", face)
 
     def _draw_palm(self, p: QPainter, cam: Camera, x: float, z: float, h: float, lean: float) -> None:
         bx, by, d = cam.project(x, 0, z)
@@ -1489,6 +1511,9 @@ class PirateIsland(GameCanvas):
             poly(p, arrow, col, INK, 2.5)
 
     # Sea traffic ------------------------------------------------------------
+    def _draw_sea_traffic(self, p: QPainter, cam: Camera) -> None:
+        self._draw_ship(p, cam, self._ship_state())
+
     def _ship_state(self) -> tuple[float, float, float]:
         a = self.t * 0.09 + 2.2
         return 6.6 * math.cos(a), 6.6 * math.sin(a), a
