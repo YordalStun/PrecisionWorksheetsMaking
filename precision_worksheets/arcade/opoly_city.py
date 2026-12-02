@@ -484,9 +484,8 @@ Item {
             Prim { source: "#Cube"; x: -21; y: 52; z: 4; scale: Qt.vector3d(0.14, 0.04, 0.12); col: "#ffcc33"; castsShadows: false }
             Repeater3D { model: 2
                 Node { x: index ? 24 : -24; y: 74
-                       eulerRotation.x: pawn.cheer > 0.05 ? -150 * pawn.cheer + (index ? 0 : 20 * Math.sin(pawn.t * 12))
-                                       : (index ? -1 : 1) * pawn.swing * 42 + (index ? 0 : -8 * Math.sin(pawn.t * 1.1))
-                       eulerRotation.z: (index ? -1 : 1) * (10 + pawn.cheer * 25)
+                       eulerRotation.x: (1 - pawn.cheer) * ((index ? -1 : 1) * pawn.swing * 42 + (index ? 0 : -8 * Math.sin(pawn.t * 1.1)))
+                       eulerRotation.z: (index ? 1 : -1) * (8 + pawn.cheer * (140 + 20 * Math.sin(pawn.t * 12 + index * 3)))
                     Prim { source: "#Cylinder"; y: -15; scale: Qt.vector3d(0.12, 0.3, 0.12); col: pawn.col }
                     Prim { source: "#Cylinder"; y: -30; scale: Qt.vector3d(0.13, 0.05, 0.13); col: "#ffffff"; castsShadows: false }
                     Prim { source: "#Sphere"; y: -36; scale: Qt.vector3d(0.11, 0.11, 0.11); col: "#ffdcb8" } } }
@@ -534,7 +533,7 @@ Item {
             Prim { source: "#Sphere"; y: 52; scale: Qt.vector3d(0.5, 0.64, 0.46); col: pawn.col }
             Prim { source: "#Sphere"; y: 47; z: 13; scale: Qt.vector3d(0.32, 0.44, 0.2); col: "#ffe066"; castsShadows: false }
             Repeater3D { model: 2
-                Node { x: index ? 22 : -22; y: 70; eulerRotation.z: (index ? -1 : 1) * parent.wing
+                Node { x: index ? 22 : -22; y: 70; eulerRotation.z: (index ? 1 : -1) * parent.wing
                     Prim { source: "#Sphere"; y: -16; scale: Qt.vector3d(0.12, 0.44, 0.32); col: Qt.darker(pawn.col, 1.2) }
                     Prim { source: "#Sphere"; y: -34; z: -4; scale: Qt.vector3d(0.08, 0.2, 0.22); col: index ? "#3a86ff" : "#ffd43b"; castsShadows: false } } }
             Node { y: 96; z: 4
@@ -575,7 +574,7 @@ Item {
             Prim { source: "#Cube"; y: 22 + pawn.cheer * 2; z: 34; scale: Qt.vector3d(0.2 + pawn.cheer * 0.1, 0.03, 0.02); col: "#2d2840"; castsShadows: false }
             Repeater3D { model: 2
                 Node { x: index ? 40 : -40; y: 34; z: 16
-                       eulerRotation.z: (index ? -1 : 1) * (15 + pawn.cheer * 70)
+                       eulerRotation.z: (index ? 1 : -1) * (pawn.cheer * 65 - 12)
                        eulerRotation.x: -8 + Math.sin(pawn.t * 2 + index) * 8
                     Prim { source: "#Cylinder"; x: (index ? 1 : -1) * 10; y: 7; eulerRotation.z: (index ? -1 : 1) * 55; scale: Qt.vector3d(0.09, 0.28, 0.09); col: Qt.darker(pawn.col, 1.1) }
                     Node { x: (index ? 1 : -1) * 24; y: 18; z: 6
@@ -614,9 +613,9 @@ Item {
                     Repeater3D { model: 2
                         Node { x: index ? 22 : -22; y: 62
                                property bool scratching: index === 1 && pawn.scuttle === 0 && pawn.cheer < 0.05 && Math.sin(pawn.t * 0.45) > 0.7
-                               eulerRotation.x: pawn.cheer > 0.05 ? -165 * pawn.cheer
-                                               : scratching ? -150 : (index ? -1 : 1) * pawn.swing * 50
-                               eulerRotation.z: (index ? -1 : 1) * (scratching ? -25 + 12 * Math.sin(pawn.t * 18) : 22 + pawn.cheer * 15)
+                               eulerRotation.x: pawn.cheer > 0.05 ? 0 : scratching ? -150 : (index ? -1 : 1) * pawn.swing * 50
+                               eulerRotation.z: scratching ? -(25 + 12 * Math.sin(pawn.t * 18))
+                                               : (index ? 1 : -1) * (18 + pawn.cheer * (135 + 25 * Math.sin(pawn.t * 14 + index * 3)))
                             Prim { source: "#Cylinder"; y: -16; scale: Qt.vector3d(0.1, 0.32, 0.1); col: "#8b5a2b" }
                             Prim { source: "#Sphere"; y: -34; scale: Qt.vector3d(0.11, 0.11, 0.11); col: "#ecc9a0"; castsShadows: false } } }
                     Node { y: 90; eulerRotation.z: Math.sin(pawn.t * 2.3) * 9; eulerRotation.x: pawn.sad * 16
