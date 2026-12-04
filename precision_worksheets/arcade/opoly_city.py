@@ -1392,8 +1392,9 @@ class CityBuilder:
             for _ in range(4):
                 puffs.append(((cx + rng.uniform(-14, 14), cy + rng.uniform(-3, 4), cz + rng.uniform(-8, 8)),
                               (rng.uniform(18, 32), rng.uniform(8, 13), rng.uniform(14, 22)), "#ffffff", None))
-        out.append('Node { eulerRotation.y: root.time * 0.6; visible: !root.night\n' + _instances("#Sphere", puffs, "castsShadows: false", 1.0)
-                   + "}\n")
+        clouds = _instances("#Sphere", puffs, "castsShadows: false", 1.0).replace(
+            "roughness: 1.0 }", "roughness: 1.0; emissiveFactor: Qt.vector3d(0.72, 0.74, 0.78) }")  # bright from below too
+        out.append('Node { eulerRotation.y: root.time * 0.6; visible: !root.night\n' + clouds + "}\n")
         # little boats sailing across the harbour
         for k, (z, lap, col) in enumerate(((QUAY_Z - 30, 70.0, "#ff5d5d"), (QUAY_Z - 48, 95.0, "#3a86ff"), (QUAY_Z - 20, 55.0, "#ffbe0b"))):
             out.append(
