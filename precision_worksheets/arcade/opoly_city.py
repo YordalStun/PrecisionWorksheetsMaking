@@ -158,6 +158,13 @@ def _cached(make, name: str) -> str:
     return _save(make(), versioned)
 
 
+def _cached_ktx(night: bool) -> str:
+    path = os.path.join(_texture_dir(), f"sky_{'night' if night else 'day'}_v{TEXTURE_VERSION}.ktx")
+    if not (os.path.exists(path) and os.path.getsize(path) > 0):
+        cubemap_ktx(sky_texture(night), path)
+    return QUrl.fromLocalFile(path).toString()
+
+
 def _save(img: QImage, name: str) -> str:
     path = os.path.join(_texture_dir(), name)
     if name.endswith(".jpg"):
@@ -255,6 +262,44 @@ def sky_texture(night: bool) -> QImage:
     return img
 
 
+def cubemap_ktx(panorama: QImage, path: str, n: int = 320) -> None:
+    """Turns a sky panorama into a cube map file (KTX, six faces) for a plain sky-box background -
+    much cheaper to draw than lighting the whole city from the sky picture."""
+    import struct
+
+    src = panorama.convertToFormat(QImage.Format_RGB32)
+    w, h = src.width(), src.height()
+    bpl = src.bytesPerLine()
+    data = bytes(src.constBits())
+    faces = []
+    for face in range(6):
+        out = bytearray(n * n * 4)
+        k = 0
+        for y in range(n):
+            t = 2 * (y + 0.5) / n - 1
+            for x in range(n):
+                s_ = 2 * (x + 0.5) / n - 1
+                dx, dy, dz = ((1, -t, -s_), (-1, -t, s_), (s_, 1, t), (s_, -1, -t), (s_, -t, 1), (-s_, -t, -1))[face]
+                ln = math.sqrt(dx * dx + dy * dy + dz * dz)
+                lon = math.atan2(dx, -dz)
+                lat = math.asin(dy / ln)
+                u = int((lon / (2 * math.pi) + 0.5) * (w - 1))
+                v = int((0.5 - lat / math.pi) * (h - 1))
+                i = v * bpl + u * 4
+                out[k] = data[i + 2]
+                out[k + 1] = data[i + 1]
+                out[k + 2] = data[i]
+                out[k + 3] = 255
+                k += 4
+        faces.append(bytes(out))
+    header = (b"\xabKTX 11\xbb\r\n\x1a\n" + struct.pack("<13I", 0x04030201, 0x1401, 1, 0x1908, 0x8058, 0x1908, n, n, 0, 0, 6, 1, 0))
+    with open(path, "wb") as f:
+        f.write(header)
+        f.write(struct.pack("<I", n * n * 4))
+        for face in faces:
+            f.write(face)
+
+
 def dice_texture(kinds: list[tuple[str, str]]) -> QImage:
     """Atlas: one row per die kind (colour), one column per number 1-6."""
     from .pirate_island import PIPS
@@ -341,51 +386,66 @@ Item {
     property vector3d focusPos: Qt.vector3d(0, 0, 0)
     property var routes: @@ROUTES@@
     property var dieFaces: @@DIEFACES@@
-    // the crowds and the traffic are drawn as instances (a handful of draw calls for everyone);
-    // each frame their poses are worked out once here: [x, z, yaw, swing, size, bob, y, arm]
+    // The crowds and the traffic are drawn as instances (a handful of draw calls for everyone).
+    // Once a frame one loop works out where every arm, leg, head and wheel goes; each instance
+    // entry just reads its own slot (ipw[17] etc.), which keeps the per-frame cost small.
     property var walkers: @@WALKERS@@
     property var fans: @@FANS@@
     property var cars: @@CARS@@
-    property var wp: []
-    property var fp: []
-    property var cp: []
-    onTimeChanged: {
-        var out = [], k, w, t, p
+    property var specW: @@SPECW@@
+    property var specF: @@SPECF@@
+    property var specC: @@SPECC@@
+    property var ipw: []
+    property var irw: []
+    property var ipf: []
+    property var irf: []
+    property var ipc: []
+    property var irc: []
+    property real fansAt: -1
+    readonly property vector3d zero: Qt.vector3d(0, -90000, 0)
+    Component.onCompleted: crowdUpdate(true)
+    onTimeChanged: crowdUpdate(false)
+    function place(spec, P) {
+        var out = [], rot = []
+        for (var i = 0; i < spec.length; i++) {
+            var sp = spec[i], p = P[sp[0]], kind = sp[1], side = sp[5]
+            var vx = sp[2], vy = sp[3], vz = sp[4], ax = 0, az = 0, h = 0
+            if (kind === 1) { ax = side * p[5] * 0.5; h = 22 }
+            else if (kind === 2) { ax = -side * p[5] * 0.6; az = side * p[9]; h = 20 }
+            if (h > 0) { var ca = Math.cos(az); vx += h * Math.sin(az); vy -= h * ca * Math.cos(ax); vz -= h * ca * Math.sin(ax) }
+            var S = p[6]
+            out.push(Qt.vector3d(p[0] + (vx * p[2] + vz * p[3]) * S, (vy + p[7]) * S + p[8], p[1] + (-vx * p[3] + vz * p[2]) * S))
+            rot.push(kind === 3 ? Qt.vector3d(0, p[4], 90) : Qt.vector3d(ax * 57.296, p[4], az * 57.296))
+        }
+        return [out, rot]
+    }
+    function crowdUpdate(all) {
+        var k, w, t, p, yaw, P = [], r
         for (k = 0; k < walkers.length; k++) {
-            w = walkers[k]; t = w[1] + time / w[2]; p = at(w[0], t)
-            var stepA = time * w[4] + w[1] * 40
-            out.push([p.x, p.z, heading(w[0], t) * 0.0174533, Math.sin(stepA), w[3], Math.abs(Math.sin(stepA)) * 4, 2, 0.14])
+            w = walkers[k]; t = w[1] + time / w[2]; p = at(w[0], t); yaw = heading(w[0], t) * 0.0174533
+            var st = time * w[4] + w[1] * 40
+            P.push([p.x, p.z, Math.cos(yaw), Math.sin(yaw), yaw * 57.296, Math.sin(st), w[3], Math.abs(Math.sin(st)) * 4, 2, 0.14])
         }
-        wp = out
-        out = []
-        for (k = 0; k < fans.length; k++) {
-            w = fans[k]
-            var bounce = Math.max(0, cheer * Math.abs(Math.sin(time * 9 + w[4])) * 40 + Math.sin(time * 2 + w[4]) * 2)
-            out.push([w[0], w[1], w[2], 0, w[3], bounce, 14, 0.25 + cheer * (2.2 + 0.3 * Math.sin(time * 12 + w[4]))])
-        }
-        fp = out
-        out = []
+        r = place(specW, P); ipw = r[0]; irw = r[1]
+        P = []
         for (k = 0; k < cars.length; k++) {
-            w = cars[k]; t = w[1] + time / w[2]; p = at(w[0], t)
-            out.push([p.x, p.z, heading(w[0], t) * 0.0174533, 0, 1.7, 0, 2, 0])
+            w = cars[k]; t = w[1] + time / w[2]; p = at(w[0], t); yaw = heading(w[0], t) * 0.0174533
+            P.push([p.x, p.z, Math.cos(yaw), Math.sin(yaw), yaw * 57.296, 0, 1.7, 0, 2, 0])
         }
-        cp = out
+        r = place(specC, P); ipc = r[0]; irc = r[1]
+        // the crowd by the board only moves much while it cheers
+        if (all || cheer > 0.001 || time - fansAt > 0.25) {
+            fansAt = time
+            P = []
+            for (k = 0; k < fans.length; k++) {
+                w = fans[k]
+                var bounce = Math.max(0, cheer * Math.abs(Math.sin(time * 9 + w[4])) * 40 + Math.sin(time * 2 + w[4]) * 2)
+                P.push([w[0], w[1], Math.cos(w[2]), Math.sin(w[2]), w[2] * 57.296, 0, w[3], bounce, 14,
+                        0.25 + cheer * (2.2 + 0.3 * Math.sin(time * 12 + w[4]))])
+            }
+            r = place(specF, P); ipf = r[0]; irf = r[1]
+        }
     }
-    // a limb hanging from (lx, ly, lz), swung by ax (about x) and az (about z), of length len
-    function limb(p, lx, ly, lz, ax, az, len) {
-        if (p === undefined) return Qt.vector3d(0, -90000, 0)
-        var h = len / 2
-        var vx = lx + h * Math.sin(az), vy = ly - h * Math.cos(az) * Math.cos(ax), vz = lz - h * Math.cos(az) * Math.sin(ax)
-        var c = Math.cos(p[2]), s = Math.sin(p[2]), S = p[4]
-        return Qt.vector3d(p[0] + (vx * c + vz * s) * S, (vy + p[5]) * S + p[6], p[1] + (-vx * s + vz * c) * S)
-    }
-    function legP(a, k, side) { var p = a[k]; return limb(p, side * 8, 46, 0, p ? side * p[3] * 0.5 : 0, 0, 44) }
-    function legR(a, k, side) { var p = a[k]; return p ? Qt.vector3d(side * p[3] * 28.6, p[2] * 57.296, 0) : Qt.vector3d(0, 0, 0) }
-    function armP(a, k, side) { var p = a[k]; return limb(p, side * 22, 90, 0, p ? -side * p[3] * 0.6 : 0, p ? side * p[7] : 0, 40) }
-    function armR(a, k, side) { var p = a[k]; return p ? Qt.vector3d(-side * p[3] * 34.4, p[2] * 57.296, side * p[7] * 57.296) : Qt.vector3d(0, 0, 0) }
-    function at3(a, k, lx, ly, lz) { return limb(a[k], lx, ly, lz, 0, 0, 0) }
-    function yawR(a, k) { var p = a[k]; return p ? Qt.vector3d(0, p[2] * 57.296, 0) : Qt.vector3d(0, 0, 0) }
-    function wheelR(a, k) { var p = a[k]; return p ? Qt.vector3d(0, p[2] * 57.296, 90) : Qt.vector3d(0, 0, 90) }
 
     function at(r, t) {
         var pts = routes[r]; var n = pts.length
@@ -777,9 +837,8 @@ Item {
         camera: cam
         environment: SceneEnvironment {
             clearColor: root.night ? "#1d2747" : "#a9dcff"
-            backgroundMode: SceneEnvironment.SkyBox
-            lightProbe: Texture { source: root.night ? "@@SKYNIGHT@@" : "@@SKYDAY@@" }
-            probeExposure: root.night ? 0.55 : 0.85
+            backgroundMode: SceneEnvironment.SkyBoxCubeMap
+            skyBoxCubeMap: CubeMapTexture { source: root.night ? "@@SKYNIGHT@@" : "@@SKYDAY@@" }
             antialiasingMode: root.lowQuality ? SceneEnvironment.NoAA : SceneEnvironment.MSAA
             antialiasingQuality: SceneEnvironment.Medium
             fog: Fog { enabled: true; color: root.night ? "#1d2747" : "#cbe9ff"; depthEnabled: true; depthNear: 16000; depthFar: 52000 }
@@ -858,6 +917,7 @@ class CityBuilder:
         self.walkers: list = []
         self.fans: list = []
         self.cars: list = []
+        self.spec: dict[str, list] = {"w": [], "f": [], "c": []}  # per instance entry: [pose, kind, x, y, z, side]
         self.buildings: list[tuple[float, float, float, float, float]] = []
 
     def route(self, pts) -> int:
@@ -865,25 +925,30 @@ class CityBuilder:
         return len(self.routes) - 1
 
     def build(self) -> str:
+        exp = os.environ.get("OPOLY_EXP", "")
         parts = [self._ground(), self._board(), self._plots(), self._roads(), self._city(), self._harbour(),
                  self._plaza(), self._traffic(), self._people(), self._sky(), self._details(), self._game_objects()]
+        if "nodetails" in exp:
+            parts[10] = ""
+        if "nopeople" in exp:
+            parts[8] = ""
         exp = os.environ.get("OPOLY_EXP", "")
         qml_head = QML_HEAD
-        if "noibl" in exp:
-            qml_head = qml_head.replace("backgroundMode: SceneEnvironment.SkyBox", "backgroundMode: SceneEnvironment.Color")
-            qml_head = qml_head.replace('lightProbe: Texture { source: root.night ? "@@SKYNIGHT@@" : "@@SKYDAY@@" }', "")
         if "nopoint" in exp:
             qml_head = qml_head.replace("        PointLight {", "        Node {").replace("            quadraticFade: 0.4\n            castsShadow: false", "")
             qml_head = qml_head.replace('            color: root.night ? "#ffd9a0" : "#fff6e8"\n            brightness: root.night ? 6 : 1.4\n', "")
+        if "nosky" in exp:
+            qml_head = qml_head.replace("backgroundMode: SceneEnvironment.SkyBoxCubeMap", "backgroundMode: SceneEnvironment.Color")
         if "noemis" in exp:
             qml_head = re.sub(r"emissiveMap: Texture \{[^}]*\}", "", qml_head)
         if "nocrowd" in exp:
-            qml_head = qml_head.replace("    onTimeChanged: {", "    function unusedUpdate() {")
+            qml_head = qml_head.replace("    onTimeChanged: crowdUpdate(false)", "")
         head = (qml_head.replace("@@WINDOWS@@", self.windows_url).replace("@@DICE@@", self.dice_url)
                 .replace("@@SIGNS@@", self.sign_url)
                 .replace("@@ROUTES@@", repr(self.routes)).replace("@@DIEFACES@@", repr(self.die_faces))
                 .replace("@@WALKERS@@", repr(self.walkers)).replace("@@FANS@@", repr(self.fans))
-                .replace("@@CARS@@", repr(self.cars)))
+                .replace("@@CARS@@", repr(self.cars)).replace("@@SPECW@@", repr(self.spec["w"]))
+                .replace("@@SPECF@@", repr(self.spec["f"])).replace("@@SPECC@@", repr(self.spec["c"])))
         for key, url in self.urls.items():
             head = head.replace(key, url)
         return head + "".join(parts) + QML_TAIL
@@ -1191,10 +1256,11 @@ class CityBuilder:
                 c = len(self.cars)
                 self.cars.append([lane, round(k / n + rng.uniform(-0.01, 0.01), 3), lap])
                 S = 1.7
-                yaw = f"root.yawR(root.cp, {c})"
 
-                def add(part, lx, ly, lz, size, colour, rot=yaw):
-                    parts[part].append(f'InstanceListEntry {{ position: root.at3(root.cp, {c}, {lx}, {ly}, {lz}); eulerRotation: {rot}; '
+                def add(part, lx, ly, lz, size, colour, kind=0):
+                    e = len(self.spec["c"])
+                    self.spec["c"].append([c, kind, lx, ly, lz, 0])
+                    parts[part].append(f'InstanceListEntry {{ position: root.ipc[{e}] || root.zero; eulerRotation: root.irc[{e}] || root.zero; '
                                        f'scale: {sc(*(v * S for v in size))}; color: "{colour}" }}')
 
                 if bus:
@@ -1209,7 +1275,7 @@ class CityBuilder:
                     wx, wz, hz, hy = 62, 80, 126, 52
                 for sx in (-1, 1):
                     for sz in (-1, 1):
-                        add("wheel", sx * wx, 28, sz * wz, (0.56, 0.24, 0.56), "#2d2840", f"root.wheelR(root.cp, {c})")
+                        add("wheel", sx * wx, 28, sz * wz, (0.56, 0.24, 0.56), "#2d2840", 3)
                     add("head", sx * (wx - 22), hy, hz, (0.3, 0.14, 0.04), "#fff6b0")
                     add("tail", sx * (wx - 22), hy, -hz, (0.3, 0.14, 0.04), "#ff3b3b")
         looks = {"body": ('"#Cube"', "0.35", "castsShadows: !root.lowQuality", ""),
@@ -1229,36 +1295,37 @@ class CityBuilder:
         rng = random.Random(6)
         parts = {k: [] for k in ("legs", "body", "arms", "head", "hair", "cap", "pack")}
 
-        def person(arr: str, k: int, S: float) -> None:
+        def person(group: str, k: int, S: float) -> None:
             shirt, skin = rng.choice(SHIRTS), rng.choice(SKINS)
             trousers = rng.choice(("#3a3550", "#2b4c7e", "#5c4033", "#4a4e5a", "#6b7280", "#1d3557"))
             hair = rng.choice(("#2d1b0e", "#5a3825", "#d4a017", "#1a1a1a", "#8b4513", "#c0c0c0"))
-            yaw = f"root.yawR({arr}, {k})"
+            arr = {"w": "ipw", "f": "ipf"}[group]
+            rot = {"w": "irw", "f": "irf"}[group]
+
+            def add(part, kind, lx, ly, lz, side, size, colour):
+                e = len(self.spec[group])
+                self.spec[group].append([k, kind, lx, ly, lz, side])
+                parts[part].append(f'InstanceListEntry {{ position: root.{arr}[{e}] || root.zero; eulerRotation: root.{rot}[{e}] || root.zero; '
+                                   f'scale: {sc(*(v * S for v in size))}; color: "{colour}" }}')
+
             for side in (-1, 1):
-                parts["legs"].append(f'InstanceListEntry {{ position: root.legP({arr}, {k}, {side}); eulerRotation: root.legR({arr}, {k}, {side}); '
-                                     f'scale: {sc(0.15 * S, 0.44 * S, 0.15 * S)}; color: "{trousers}" }}')
-                parts["arms"].append(f'InstanceListEntry {{ position: root.armP({arr}, {k}, {side}); eulerRotation: root.armR({arr}, {k}, {side}); '
-                                     f'scale: {sc(0.11 * S, 0.4 * S, 0.11 * S)}; color: "{shirt}" }}')
-            parts["body"].append(f'InstanceListEntry {{ position: root.at3({arr}, {k}, 0, 70, 0); eulerRotation: {yaw}; '
-                                 f'scale: {sc(0.42 * S, 0.46 * S, 0.3 * S)}; color: "{shirt}" }}')
-            parts["head"].append(f'InstanceListEntry {{ position: root.at3({arr}, {k}, 0, 110, 0); eulerRotation: {yaw}; '
-                                 f'scale: {sc(0.32 * S, 0.33 * S, 0.32 * S)}; color: "{skin}" }}')
-            parts["hair"].append(f'InstanceListEntry {{ position: root.at3({arr}, {k}, 0, 119, -3); eulerRotation: {yaw}; '
-                                 f'scale: {sc(0.34 * S, 0.2 * S, 0.34 * S)}; color: "{hair}" }}')
+                add("legs", 1, side * 8, 46, 0, side, (0.15, 0.44, 0.15), trousers)
+                add("arms", 2, side * 22, 90, 0, side, (0.11, 0.4, 0.11), shirt)
+            add("body", 0, 0, 70, 0, 0, (0.42, 0.46, 0.3), shirt)
+            add("head", 0, 0, 110, 0, 0, (0.32, 0.33, 0.32), skin)
+            add("hair", 0, 0, 119, -3, 0, (0.34, 0.2, 0.34), hair)
             extra = rng.random()
             if extra < 0.3:
-                parts["cap"].append(f'InstanceListEntry {{ position: root.at3({arr}, {k}, 0, 124, 3); eulerRotation: {yaw}; '
-                                    f'scale: {sc(0.37 * S, 0.08 * S, 0.42 * S)}; color: "{rng.choice(SHIRTS)}" }}')
+                add("cap", 0, 0, 124, 3, 0, (0.37, 0.08, 0.42), rng.choice(SHIRTS))
             elif extra < 0.55:
-                parts["pack"].append(f'InstanceListEntry {{ position: root.at3({arr}, {k}, 0, 74, -19); eulerRotation: {yaw}; '
-                                     f'scale: {sc(0.3 * S, 0.36 * S, 0.14 * S)}; color: "{rng.choice(SHIRTS)}" }}')
+                add("pack", 0, 0, 74, -19, 0, (0.3, 0.36, 0.14), rng.choice(SHIRTS))
 
         for lane, n in ((inner_walk, 16), (outer_walk, 22), (outer_walk2, 18)):
             for k in range(n):
                 S = rng.uniform(1.25, 1.6) if rng.random() > 0.2 else rng.uniform(0.95, 1.1)  # some children too
                 self.walkers.append([lane, round((k + rng.uniform(0, 0.6)) / n, 3), round(rng.uniform(150, 240), 1),
                                      round(S, 2), round(rng.uniform(5.5, 7.5), 2)])
-                person("root.wp", len(self.walkers) - 1, S)
+                person("w", len(self.walkers) - 1, S)
         # a cheering crowd on the pavement right next to the board
         r = BOARD_HALF + 0.6
         for k in range(32):
@@ -1267,7 +1334,7 @@ class CityBuilder:
             yaw = math.atan2(-x if abs(x) >= abs(z) else 0, -z if abs(z) > abs(x) else 0)
             S = rng.uniform(1.3, 1.6)
             self.fans.append([round(x * 100, 1), round(z * 100, 1), round(yaw, 3), round(S, 2), round(rng.uniform(0, 6), 2)])
-            person("root.fp", len(self.fans) - 1, S)
+            person("f", len(self.fans) - 1, S)
         looks = {"legs": '"#Cylinder"', "body": '"#Cylinder"', "arms": '"#Cylinder"', "head": '"#Sphere"',
                  "hair": '"#Sphere"', "cap": '"#Cylinder"', "pack": '"#Cube"'}
         return "".join(_instanced_parts(parts[k], looks[k], "0.75", "castsShadows: false", "") for k in parts)
@@ -1331,7 +1398,8 @@ class CityBuilder:
             for _ in range(4):
                 puffs.append(((cx + rng.uniform(-14, 14), cy + rng.uniform(-3, 4), cz + rng.uniform(-8, 8)),
                               (rng.uniform(18, 32), rng.uniform(8, 13), rng.uniform(14, 22)), "#ffffff", None))
-        out.append('Node { eulerRotation.y: root.time * 0.6; visible: !root.night\n' + _instances("#Sphere", puffs, "castsShadows: false", 1.0)
+        if "noclouds" not in os.environ.get("OPOLY_EXP", ""):
+            out.append('Node { eulerRotation.y: root.time * 0.6; visible: !root.night\n' + _instances("#Sphere", puffs, "castsShadows: false", 1.0)
                    + "}\n")
         # little boats sailing across the harbour
         for k, (z, lap, col) in enumerate(((QUAY_Z - 30, 70.0, "#ff5d5d"), (QUAY_Z - 48, 95.0, "#3a86ff"), (QUAY_Z - 20, 55.0, "#ffbe0b"))):
@@ -1467,8 +1535,7 @@ class CityView(QQuickWidget if HAVE_QUICK else object):
         builder = CityBuilder(geo, squares, _save(board_image, f"board_{stamp}.jpg"), _save(signs_texture(signs), f"signs_{stamp}.jpg"),
                               _cached(windows_texture, "windows.png"), _save(dice_texture(die_kinds), "dice.png"), die_faces)
         builder.urls = {"@@LITWINDOWS@@": _cached(lit_windows_texture, "windows_lit.png"),
-                        "@@SKYDAY@@": _cached(lambda: sky_texture(False), "sky_day.jpg"),
-                        "@@SKYNIGHT@@": _cached(lambda: sky_texture(True), "sky_night.jpg")}
+                        "@@SKYDAY@@": _cached_ktx(False), "@@SKYNIGHT@@": _cached_ktx(True)}
         self.builder = builder
         qml_path = os.path.join(_texture_dir(), f"city_{stamp}.qml")
         with open(qml_path, "w", encoding="utf-8") as f:
