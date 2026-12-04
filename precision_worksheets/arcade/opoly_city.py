@@ -41,7 +41,11 @@ ROAD_IN, ROAD_OUT = BOARD_HALF + 2.0, BOARD_HALF + 10.0
 WALK_OUT = ROAD_OUT + 3.0
 QUAY_Z = -(WALK_OUT + 2.0)
 DIE_HALF_M = 0.54
-POT_POS = (-6.5, -6.0)
+POT_POS = (-8.0, -8.0)
+# where the shortcut squares lie (metres): down the middle of the city north-south and east-west
+SHORTCUT_XZ = {32: (0.0, 18.0), 33: (0.0, 9.0), 34: (0.0, 0.0), 35: (0.0, -9.0), 36: (0.0, -18.0),
+               37: (-18.0, 0.0), 38: (-9.0, 0.0), 39: (9.0, 0.0), 40: (18.0, 0.0)}
+FOUNTAIN_POS = (8.5, 8.5)
 
 PALETTE = ["#f4a261", "#e9c46a", "#90be6d", "#8ecae6", "#cdb4db", "#ffafcc", "#f6bd60", "#84a59d", "#f28482",
            "#b8c0ff", "#ffd6a5", "#a0c4ff", "#fdffb6", "#bdb2ff", "#ffc6ff", "#9bf6ff"]
@@ -152,6 +156,75 @@ def windows_texture() -> QImage:
     return img
 
 
+def lit_windows_texture() -> QImage:
+    """The same window grid as windows_texture, as light: most windows lit up warm at night."""
+    img = QImage(128, 128, QImage.Format_RGB32)
+    img.fill(QColor("#000000"))
+    p = QPainter(img)
+    for col, lit in ((0, "#ffd27a"), (1, "#ffe7a8")):
+        x = 14 + col * 64
+        p.fillRect(QRectF(x + 2, 32, 32, 48), QColor(lit))
+    p.end()
+    return img
+
+
+def sky_texture(night: bool) -> QImage:
+    """A wide panorama for the sky box: deep blue overhead fading to a pale horizon, with soft
+    clouds and the sun - or at night, stars and the moon."""
+    w, h = 2048, 1024
+    img = QImage(w, h, QImage.Format_RGB32)
+    p = QPainter(img)
+    p.setRenderHint(QPainter.Antialiasing)
+    from PySide6.QtGui import QLinearGradient, QRadialGradient
+
+    g = QLinearGradient(0, 0, 0, h)
+    if night:
+        stops = ((0.0, "#050a24"), (0.35, "#0f1a45"), (0.49, "#2c3d70"), (0.5, "#1d2747"), (1.0, "#10152b"))
+    else:
+        stops = ((0.0, "#2f7fd6"), (0.3, "#5fa8ec"), (0.47, "#b8e0ff"), (0.5, "#d6efff"), (1.0, "#9fb7c7"))
+    for at, col in stops:
+        g.setColorAt(at, QColor(col))
+    p.fillRect(QRectF(0, 0, w, h), g)
+    rng = random.Random(4)
+    if night:
+        p.setPen(Qt.NoPen)
+        for _ in range(900):
+            x, y = rng.uniform(0, w), rng.uniform(0, h * 0.46) ** 1.0
+            r = rng.choice((0.8, 1.0, 1.2, 1.6, 2.2))
+            p.setBrush(QColor(255, 255, rng.randint(200, 255), rng.randint(140, 255)))
+            p.drawEllipse(QPointF(x, y), r, r)
+        glow = QRadialGradient(QPointF(w * 0.3, h * 0.2), 120)
+        glow.setColorAt(0, QColor(255, 255, 230, 120))
+        glow.setColorAt(1, QColor(255, 255, 230, 0))
+        p.setBrush(glow)
+        p.drawEllipse(QPointF(w * 0.3, h * 0.2), 120, 120)
+        p.setBrush(QColor("#fff7d6"))
+        p.drawEllipse(QPointF(w * 0.3, h * 0.2), 34, 34)
+        p.setBrush(QColor("#e8dfbd"))
+        for dx, dy, r in ((-10, -6, 7), (9, 8, 5), (6, -12, 4)):
+            p.drawEllipse(QPointF(w * 0.3 + dx, h * 0.2 + dy), r, r)
+    else:
+        sun = QRadialGradient(QPointF(w * 0.65, h * 0.22), 160)
+        sun.setColorAt(0, QColor(255, 250, 225, 255))
+        sun.setColorAt(0.25, QColor(255, 245, 210, 200))
+        sun.setColorAt(1, QColor(255, 245, 210, 0))
+        p.setPen(Qt.NoPen)
+        p.setBrush(sun)
+        p.drawEllipse(QPointF(w * 0.65, h * 0.22), 160, 160)
+        for _ in range(26):
+            cx, cy = rng.uniform(0, w), rng.uniform(h * 0.22, h * 0.46)
+            for _k in range(7):
+                rx, ry = rng.uniform(40, 110), rng.uniform(14, 34)
+                ox, oy = rng.uniform(-90, 90), rng.uniform(-14, 10)
+                cl = QRadialGradient(QPointF(cx + ox, cy + oy), rx)
+                cl.setColorAt(0, QColor(255, 255, 255, 200))
+                cl.setColorAt(1, QColor(255, 255, 255, 0))
+                p.setBrush(cl)
+                p.drawEllipse(QPointF(cx + ox, cy + oy), rx, ry)
+    p.end()
+    return img
+
+
 def dice_texture(kinds: list[tuple[str, str]]) -> QImage:
     """Atlas: one row per die kind (colour), one column per number 1-6."""
     from .pirate_island import PIPS
@@ -179,7 +252,7 @@ def signs_texture(words: list[tuple[str, str]]) -> QImage:
     from .engine import fit_size, font
 
     w, h = 512, 256
-    words = list(words[:16]) + [("", "#ffffff")] * (16 - len(words[:16])) + [("FOR SALE", "#e63946")]
+    words = list(words[:16]) + [("", "#ffffff")] * (16 - len(words[:16])) + [("FOR SALE", "#e63946"), ("SHORTCUT", "#ff7a1a")]
     img = QImage(w * 4, h * 5, QImage.Format_RGB32)
     img.fill(QColor("#ffffff"))
     p = QPainter(img)
@@ -229,11 +302,60 @@ Item {
     property real time: 0
     NumberAnimation on time { from: 0; to: 100000; duration: 100000000; loops: Animation.Infinite }
     property bool lowQuality: false
+    property bool night: false
+    property bool beacons: false
     property real kraken: 0
     property real cheer: 0
     property real erupt: 0
+    property real sunYaw: -38
+    property vector3d focus: Qt.vector3d(0, 0, 0)
     property var routes: @@ROUTES@@
     property var dieFaces: @@DIEFACES@@
+    // the crowds and the traffic are drawn as instances (a handful of draw calls for everyone);
+    // each frame their poses are worked out once here: [x, z, yaw, swing, size, bob, y, arm]
+    property var walkers: @@WALKERS@@
+    property var fans: @@FANS@@
+    property var cars: @@CARS@@
+    property var wp: []
+    property var fp: []
+    property var cp: []
+    onTimeChanged: {
+        var out = [], k, w, t, p
+        for (k = 0; k < walkers.length; k++) {
+            w = walkers[k]; t = w[1] + time / w[2]; p = at(w[0], t)
+            var stepA = time * w[4] + w[1] * 40
+            out.push([p.x, p.z, heading(w[0], t) * 0.0174533, Math.sin(stepA), w[3], Math.abs(Math.sin(stepA)) * 4, 2, 0.14])
+        }
+        wp = out
+        out = []
+        for (k = 0; k < fans.length; k++) {
+            w = fans[k]
+            var bounce = Math.max(0, cheer * Math.abs(Math.sin(time * 9 + w[4])) * 40 + Math.sin(time * 2 + w[4]) * 2)
+            out.push([w[0], w[1], w[2], 0, w[3], bounce, 14, 0.25 + cheer * (2.2 + 0.3 * Math.sin(time * 12 + w[4]))])
+        }
+        fp = out
+        out = []
+        for (k = 0; k < cars.length; k++) {
+            w = cars[k]; t = w[1] + time / w[2]; p = at(w[0], t)
+            out.push([p.x, p.z, heading(w[0], t) * 0.0174533, 0, 1.7, 0, 2, 0])
+        }
+        cp = out
+    }
+    // a limb hanging from (lx, ly, lz), swung by ax (about x) and az (about z), of length len
+    function limb(p, lx, ly, lz, ax, az, len) {
+        if (p === undefined) return Qt.vector3d(0, -90000, 0)
+        var h = len / 2
+        var vx = lx + h * Math.sin(az), vy = ly - h * Math.cos(az) * Math.cos(ax), vz = lz - h * Math.cos(az) * Math.sin(ax)
+        var c = Math.cos(p[2]), s = Math.sin(p[2]), S = p[4]
+        return Qt.vector3d(p[0] + (vx * c + vz * s) * S, (vy + p[5]) * S + p[6], p[1] + (-vx * s + vz * c) * S)
+    }
+    function legP(a, k, side) { var p = a[k]; return limb(p, side * 8, 46, 0, p ? side * p[3] * 0.5 : 0, 0, 44) }
+    function legR(a, k, side) { var p = a[k]; return p ? Qt.vector3d(side * p[3] * 28.6, p[2] * 57.296, 0) : Qt.vector3d(0, 0, 0) }
+    function armP(a, k, side) { var p = a[k]; return limb(p, side * 22, 90, 0, p ? -side * p[3] * 0.6 : 0, p ? side * p[7] : 0, 40) }
+    function armR(a, k, side) { var p = a[k]; return p ? Qt.vector3d(-side * p[3] * 34.4, p[2] * 57.296, side * p[7] * 57.296) : Qt.vector3d(0, 0, 0) }
+    function at3(a, k, lx, ly, lz) { return limb(a[k], lx, ly, lz, 0, 0, 0) }
+    function yawR(a, k) { var p = a[k]; return p ? Qt.vector3d(0, p[2] * 57.296, 0) : Qt.vector3d(0, 0, 0) }
+    function wheelR(a, k) { var p = a[k]; return p ? Qt.vector3d(0, p[2] * 57.296, 90) : Qt.vector3d(0, 0, 90) }
 
     function at(r, t) {
         var pts = routes[r]; var n = pts.length
@@ -268,68 +390,13 @@ Item {
                 baseColor: bld.col; roughness: 0.85
                 baseColorMap: Texture { source: "@@WINDOWS@@"; tilingModeHorizontal: Texture.Repeat; tilingModeVertical: Texture.Repeat
                                         scaleU: Math.max(1, Math.round(bld.w / 2.4)); scaleV: Math.max(1, Math.round(bld.h / 3)) }
+                emissiveMap: Texture { source: "@@LITWINDOWS@@"; tilingModeHorizontal: Texture.Repeat; tilingModeVertical: Texture.Repeat
+                                       scaleU: Math.max(1, Math.round(bld.w / 2.4)); scaleV: Math.max(1, Math.round(bld.h / 3)) }
+                emissiveFactor: root.night ? Qt.vector3d(1.0, 0.85, 0.55) : Qt.vector3d(0, 0, 0)
             }
         }
         Model { source: "#Cube"; y: bld.h * 100 + 15; scale: Qt.vector3d(bld.w * 1.05, 0.3, bld.d * 1.05); castsShadows: false
                 materials: PrincipledMaterial { baseColor: Qt.darker(bld.col, 1.35); roughness: 0.9 } }
-    }
-
-    component Car: Node {
-        id: car
-        property int route: 0
-        property real t0: 0
-        property real lap: 60000
-        property color col: "red"
-        property bool bus: false
-        property real t: t0
-        scale: Qt.vector3d(1.7, 1.7, 1.7)
-        NumberAnimation on t { from: car.t0; to: car.t0 + 1; duration: car.lap; loops: Animation.Infinite }
-        position: root.at(route, t).plus(Qt.vector3d(0, 2, 0))
-        eulerRotation.y: root.heading(route, t)
-        Prim { source: "#Cube"; y: car.bus ? 95 : 48; scale: car.bus ? Qt.vector3d(1.5, 1.5, 4.6) : Qt.vector3d(1.3, 0.55, 2.5); col: car.col; rough: 0.35 }
-        Prim { source: "#Cube"; y: car.bus ? 140 : 95; z: car.bus ? 0 : -15; scale: car.bus ? Qt.vector3d(1.52, 0.45, 4.3) : Qt.vector3d(1.15, 0.45, 1.3); col: "#bfe6ff"; rough: 0.1; castsShadows: false }
-        Prim { source: "#Cube"; y: car.bus ? 172 : 120; z: car.bus ? 0 : -15; scale: car.bus ? Qt.vector3d(1.5, 0.12, 4.6) : Qt.vector3d(1.18, 0.1, 1.35); col: car.col; castsShadows: false }
-        Repeater3D {
-            model: 4
-            Prim { source: "#Cylinder"; castsShadows: false
-                   x: (index % 2 ? 1 : -1) * (car.bus ? 72 : 62)
-                   y: 28; z: (index < 2 ? 1 : -1) * (car.bus ? 160 : 80)
-                   eulerRotation.z: 90; scale: Qt.vector3d(0.56, 0.24, 0.56); col: "#2d2840" }
-        }
-        Prim { source: "#Cube"; y: car.bus ? 80 : 52; z: car.bus ? 231 : 126; scale: Qt.vector3d(car.bus ? 1.2 : 1.0, 0.12, 0.04); col: "#fff6b0"; glow: 0.8; castsShadows: false }
-    }
-
-    component Person: Node {
-        id: person
-        property int route: 0
-        property real t0: 0
-        property real lap: 200000
-        property color shirt: "red"
-        property color skin: "#f1c27d"
-        property real t: t0
-        scale: Qt.vector3d(1.5, 1.5, 1.5)
-        NumberAnimation on t { from: person.t0; to: person.t0 + 1; duration: person.lap; loops: Animation.Infinite }
-        property real step: root.time * 7 + t0 * 50
-        position: root.at(route, t).plus(Qt.vector3d(0, Math.abs(Math.sin(step)) * 6, 0))
-        eulerRotation.y: root.heading(route, t)
-        eulerRotation.z: Math.sin(step) * 4
-        Prim { source: "#Cylinder"; y: 25; scale: Qt.vector3d(0.3, 0.5, 0.22); col: "#3a3550"; castsShadows: false }
-        Prim { source: "#Cylinder"; y: 70; scale: Qt.vector3d(0.42, 0.45, 0.3); col: person.shirt; castsShadows: false }
-        Prim { source: "#Sphere"; y: 108; scale: Qt.vector3d(0.32, 0.32, 0.32); col: person.skin; castsShadows: false }
-    }
-
-    component Fan: Node {
-        id: fan
-        property color shirt: "red"
-        property color skin: "#f1c27d"
-        property real phase: 0
-        scale: Qt.vector3d(1.5, 1.5, 1.5)
-        y: Math.max(0, root.cheer * Math.abs(Math.sin(root.time * 9 + phase)) * 45 + Math.sin(root.time * 2 + phase) * 2)
-        Prim { source: "#Cylinder"; y: 25; scale: Qt.vector3d(0.3, 0.5, 0.22); col: "#3a3550"; castsShadows: false }
-        Prim { source: "#Cylinder"; y: 70; scale: Qt.vector3d(0.42, 0.45, 0.3); col: fan.shirt; castsShadows: false }
-        Prim { source: "#Sphere"; y: 108; scale: Qt.vector3d(0.32, 0.32, 0.32); col: fan.skin; castsShadows: false }
-        Prim { source: "#Cylinder"; x: -26; y: 82 + root.cheer * 30; eulerRotation.z: 20 + root.cheer * 130; scale: Qt.vector3d(0.09, 0.42, 0.09); col: fan.shirt; castsShadows: false }
-        Prim { source: "#Cylinder"; x: 26; y: 82 + root.cheer * 30; eulerRotation.z: -20 - root.cheer * 130; scale: Qt.vector3d(0.09, 0.42, 0.09); col: fan.shirt; castsShadows: false }
     }
 
     component Ship: Node {
@@ -464,6 +531,11 @@ Item {
                scale: Qt.vector3d(1.25 + 0.12 * Math.sin(root.time * 6), 0.02, 1.25 + 0.12 * Math.sin(root.time * 6)); col: "#ffd60a"; glow: 0.8 }
         Prim { source: "#Cone"; visible: pawn.active; y: 250 + Math.sin(root.time * 5) * 12; eulerRotation.x: 180; castsShadows: false
                scale: Qt.vector3d(0.35, 0.45, 0.35); col: pawn.col; glow: 0.3 }
+        Node {  // on the map, a tall glowing marker so every pawn can be found from the sky
+            visible: root.beacons
+            Prim { source: "#Cylinder"; y: 300; scale: Qt.vector3d(0.25, 6, 0.25); col: pawn.col; glow: 0.6; castsShadows: false }
+            Prim { source: "#Sphere"; y: 620 + Math.sin(root.time * 3) * 20; scale: Qt.vector3d(2.2, 2.2, 2.2); col: pawn.col; glow: 0.7; castsShadows: false }
+        }
 
         // ---- the Captain: tricorn hat, eye patch, beard, coat, belt, cutlass; marches, looks about, waves his hat
         Node {
@@ -674,20 +746,33 @@ Item {
         anchors.fill: parent
         camera: cam
         environment: SceneEnvironment {
-            clearColor: "#a9dcff"
-            backgroundMode: SceneEnvironment.Color
+            clearColor: root.night ? "#1d2747" : "#a9dcff"
+            backgroundMode: SceneEnvironment.SkyBox
+            lightProbe: Texture { source: root.night ? "@@SKYNIGHT@@" : "@@SKYDAY@@" }
+            probeExposure: root.night ? 0.55 : 0.85
             antialiasingMode: root.lowQuality ? SceneEnvironment.NoAA : SceneEnvironment.MSAA
             antialiasingQuality: SceneEnvironment.Medium
-            fog: Fog { enabled: true; color: "#cbe9ff"; depthEnabled: true; depthNear: 16000; depthFar: 52000 }
+            fog: Fog { enabled: true; color: root.night ? "#1d2747" : "#cbe9ff"; depthEnabled: true; depthNear: 16000; depthFar: 52000 }
         }
         PerspectiveCamera { id: cam; objectName: "cam"; fieldOfView: 52; clipNear: 20; clipFar: 90000; frustumCullingEnabled: true
                             position: Qt.vector3d(0, 9500, 7000); eulerRotation.x: -50 }
+        // The sun swings round with the camera, so whatever you're looking at is lit from the front,
+        // and a soft light follows the player whose turn it is - nobody is ever left in the dark.
         DirectionalLight {
-            eulerRotation: Qt.vector3d(-52, -38, 0); brightness: 1.05
-            castsShadow: !root.lowQuality; shadowMapQuality: Light.ShadowMapQualityHigh; shadowFactor: 45
+            eulerRotation: Qt.vector3d(root.night ? -62 : -52, root.sunYaw, 0)
+            brightness: root.night ? 0.22 : 0.8
+            color: root.night ? "#9fb4ff" : "#fff4e2"
+            castsShadow: !root.lowQuality; shadowMapQuality: Light.ShadowMapQualityHigh; shadowFactor: root.night ? 25 : 40
             shadowMapFar: 26000; shadowBias: 12
         }
-        DirectionalLight { eulerRotation: Qt.vector3d(-35, 150, 0); brightness: 0.45 }
+        DirectionalLight { eulerRotation: Qt.vector3d(-30, root.sunYaw + 165, 0); brightness: root.night ? 0.1 : 0.25 }
+        PointLight {
+            position: root.focus.plus(Qt.vector3d(0, root.night ? 700 : 900, 0))
+            color: root.night ? "#ffd9a0" : "#fff6e8"
+            brightness: root.night ? 6 : 1.4
+            quadraticFade: 0.4
+            castsShadow: false
+        }
 """
 
 QML_TAIL = r"""
@@ -717,6 +802,14 @@ def _instances(src: str, entries, extra: str = "", rough: float = 0.8) -> str:
             f' materials: PrincipledMaterial {{ baseColor: "white"; roughness: {rough} }} }}\n')
 
 
+def _instanced_parts(entries: list[str], source: str, rough: str, extra: str, material: str) -> str:
+    """One model drawn many times (one draw call): entries are InstanceListEntry texts."""
+    if not entries:
+        return ""
+    return (f'Model {{ source: {source}; {extra}\n instancing: InstanceList {{ instances: [\n' + ",\n".join(entries)
+            + f'\n] }}\n materials: PrincipledMaterial {{ baseColor: "white"; roughness: {rough}; {material} }} }}\n')
+
+
 class CityBuilder:
     """Writes the QML for the whole city (static scenery generated once from a fixed seed)."""
 
@@ -731,6 +824,11 @@ class CityBuilder:
         self.die_faces = die_faces
         self.rng = random.Random(20)
         self.routes: list[list[list[float]]] = []
+        self.urls: dict[str, str] = {}
+        self.walkers: list = []
+        self.fans: list = []
+        self.cars: list = []
+        self.buildings: list[tuple[float, float, float, float, float]] = []
 
     def route(self, pts) -> int:
         self.routes.append(pts)
@@ -738,10 +836,14 @@ class CityBuilder:
 
     def build(self) -> str:
         parts = [self._ground(), self._board(), self._plots(), self._roads(), self._city(), self._harbour(),
-                 self._plaza(), self._traffic(), self._people(), self._sky(), self._game_objects()]
+                 self._plaza(), self._traffic(), self._people(), self._sky(), self._details(), self._game_objects()]
         head = (QML_HEAD.replace("@@WINDOWS@@", self.windows_url).replace("@@DICE@@", self.dice_url)
                 .replace("@@SIGNS@@", self.sign_url)
-                .replace("@@ROUTES@@", repr(self.routes)).replace("@@DIEFACES@@", repr(self.die_faces)))
+                .replace("@@ROUTES@@", repr(self.routes)).replace("@@DIEFACES@@", repr(self.die_faces))
+                .replace("@@WALKERS@@", repr(self.walkers)).replace("@@FANS@@", repr(self.fans))
+                .replace("@@CARS@@", repr(self.cars)))
+        for key, url in self.urls.items():
+            head = head.replace(key, url)
         return head + "".join(parts) + QML_TAIL
 
     # -- pieces ---------------------------------------------------------------
@@ -788,9 +890,9 @@ class CityBuilder:
     def _plots(self) -> str:
         """The buildings behind every square that isn't for sale: shops, an arcade, a bank, a jail..."""
         out = []
-        looks = {"map": ("#8ecae6", 9.0, "#1f6fb8"), "game": ("#c084fc", 11.0, "#ff00d4")}
+        looks = {"map": ("#8ecae6", 9.0, "#1f6fb8")}
         rng = random.Random(9)
-        for sq in self.squares:
+        for sq in self.squares[:4 * (self.geo.side - 1)]:
             if sq.kind not in looks:
                 continue
             x, z = self.lot_xz(sq.index)
@@ -839,7 +941,8 @@ class CityBuilder:
                 poles.append(((x, 2.6, z), (0.18, 5.2, 0.18), "#3a3550", None))
                 lamps.append(((x, 5.3, z), (0.6, 0.6, 0.6), "#fff3b0", None))
         out.append(_instances("#Cylinder", poles, "castsShadows: false"))
-        out.append(_instances("#Sphere", lamps, "castsShadows: false", 0.2))
+        out.append(_instances("#Sphere", lamps, "castsShadows: false", 0.2).replace(
+            "roughness: 0.2 }", "roughness: 0.2; emissiveFactor: root.night ? Qt.vector3d(1.6, 1.4, 0.8) : Qt.vector3d(0.15, 0.15, 0.1) }"))
         return "".join(out)
 
     def _city(self) -> str:
@@ -871,6 +974,7 @@ class CityBuilder:
                 if side != "s" and (z - width / 2 < QUAY_Z + 1 or z + width / 2 > front - 0.5):
                     continue  # the harbour, or the corner the south row already fills
                 out.append(f'Building {{ position: {v3(x, 0, z)}; w: {w:.2f}; d: {d:.2f}; h: {hgt:.2f}; col: "{col}" }}\n')
+                self.buildings.append((x, z, w, d, hgt))
                 if rng.random() < 0.5:  # a shop awning on the pavement side
                     if side == "s":
                         out.append(_box((x, 3.4, z - d / 2 - 0.9), (w * 0.8, 0.25, 1.8), rng.choice(SHIRTS), "castsShadows: false"))
@@ -898,6 +1002,7 @@ class CityBuilder:
                 w, d = rng.uniform(10.0, 15.0), rng.uniform(10.0, 15.0)
                 hgt = rng.uniform(16.0, 30.0) + max(0.0, dist - 75) * rng.uniform(0.2, 0.7)
                 out.append(f'Building {{ position: {v3(cx, 0, cz)}; w: {w:.2f}; d: {d:.2f}; h: {hgt:.2f}; col: "{rng.choice(PALETTE)}" }}\n')
+                self.buildings.append((cx, cz, w, d, hgt))
         # trees along the outer pavement
         for k in range(18):
             u = -ROAD_OUT + 2 + k * (2 * ROAD_OUT - 4) / 17
@@ -974,22 +1079,24 @@ class CityBuilder:
     def _plaza(self) -> str:
         out = []
         t = BOARD_TOP
-        # the fountain in the middle of the city
-        out.append(_model("#Cylinder", (0, t + 0.4, 0), (8.0, 0.8, 8.0), "#cfd8e3"))
-        out.append(_model("#Cylinder", (0, t + 0.78, 0), (7.2, 0.12, 7.2), "#58c4f0", "castsShadows: false; rough: 0.1"))
-        out.append(_model("#Cylinder", (0, t + 2.0, 0), (1.2, 3.2, 1.2), "#cfd8e3"))
-        out.append(_model("#Cylinder", (0, t + 3.6, 0), (3.6, 0.3, 3.6), "#cfd8e3"))
+        fx, fz = FOUNTAIN_POS
+        out.append(_model("#Cylinder", (fx, t + 0.4, fz), (8.0, 0.8, 8.0), "#cfd8e3"))
+        out.append(_model("#Cylinder", (fx, t + 0.78, fz), (7.2, 0.12, 7.2), "#58c4f0", "castsShadows: false; rough: 0.1"))
+        out.append(_model("#Cylinder", (fx, t + 2.0, fz), (1.2, 3.2, 1.2), "#cfd8e3"))
+        out.append(_model("#Cylinder", (fx, t + 3.6, fz), (3.6, 0.3, 3.6), "#cfd8e3"))
+        drops = []
         for j in range(12):
             a = j * 2 * math.pi / 12
-            out.append(
-                f'Prim {{ source: "#Sphere"; castsShadows: false; col: "#bfeaff"; rough: 0.1\n'
-                f'  property real u: (root.time * 0.8 + {j % 3 / 3:.2f}) % 1\n'
-                f'  position: Qt.vector3d({math.cos(a) * 280:.0f} * u, {(t + 3.8) * 100:.0f} + 220 * u - 380 * u * u, {math.sin(a) * 280:.0f} * u)\n'
-                f'  scale: Qt.vector3d(0.4, 0.4, 0.4) }}\n')
+            drops.append(f'InstanceListEntry {{ property real u: (root.time * 0.8 + {j % 3 / 3:.2f}) % 1; '
+                         f'position: Qt.vector3d({fx * 100:.0f} + {math.cos(a) * 280:.0f} * u, {(t + 3.8) * 100:.0f} + 220 * u - 380 * u * u, '
+                         f'{fz * 100:.0f} + {math.sin(a) * 280:.0f} * u); scale: Qt.vector3d(0.4, 0.4, 0.4); color: "#bfeaff" }}')
+        out.append('Model { source: "#Sphere"; castsShadows: false\n instancing: InstanceList { instances: [\n'
+                   + ",\n".join(drops) + '\n] }\n materials: PrincipledMaterial { baseColor: "white"; roughness: 0.1 } }\n')
         trunks, crowns = [], []
-        for x, z in ((-8.5, -8.5), (8.5, -8.5), (-8.5, 8.5), (8.5, 8.5), (0, 8.8), (-8.8, 0)):
+        for x, z in ((-12.5, -4.5), (-4.5, -12.5), (12.5, -4.5), (4.5, -12.5), (-12.5, 4.5), (-4.5, 12.5),
+                     (-9.0, 9.0), (12.8, 12.8), (4.8, 13.0), (13.0, 4.8)):
             trunks.append(((x, t + 1.4, z), (0.45, 2.8, 0.45), "#7a4a22", None))
-            crowns.append(((x, t + 3.8, z), (3.4, 3.6, 3.4), self.rng.choice(["#3fbf5f", "#2fa64f", "#57cc72"]), None))
+            crowns.append(((x, t + 3.8, z), (3.2, 3.4, 3.2), self.rng.choice(["#3fbf5f", "#2fa64f", "#57cc72"]), None))
         out.append(_instances("#Cylinder", trunks))
         out.append(_instances("#Sphere", crowns, rough=0.9))
         # Treasure Bay's pot: a chest on a plinth
@@ -1002,49 +1109,126 @@ class CityBuilder:
         out.append(f'Prim {{ source: "#Cylinder"; castsShadows: false; position: {v3(px, t + 2.6, pz)}; col: "#ffcc33"; rough: 0.2; glow: 0.25\n'
                    f'  objectName: "potpile"; property real amount: 5; scale: Qt.vector3d(1.8, Math.min(2.4, 0.15 + amount * 0.08), 1.2) }}\n')
         # a pirate statue
-        sx, sz = 6.5, -6.0
+        sx, sz = 8.0, -8.0
         out.append(_box((sx, t + 0.8, sz), (2.4, 1.6, 2.4), "#cfd8e3"))
         out.append(_model("#Cone", (sx, t + 1.6, sz), (1.8, 2.8, 1.8), "#b8c2cc"))
         out.append(_model("#Sphere", (sx, t + 4.7, sz), (1.2, 1.2, 1.2), "#b8c2cc"))
         out.append(_model("#Cylinder", (sx, t + 5.3, sz), (1.8, 0.16, 1.4), "#9aa5b1"))
-        for x, z, rot in ((-4.0, 6.0, 0), (4.0, 6.0, 0), (-6.0, -4.0, 90)):
+        for x, z, rot in ((-6.0, 5.5, 0), (5.5, -5.0, 90), (-5.5, -5.5, 90), (6.0, 5.0, 0)):
             out.append(_box((x, t + 0.45, z), (2.6, 0.24, 0.9), "#a0612d", f"eulerRotation.y: {rot}"))
+        # gates over the four ends of the shortcut streets
+        for sq in (32, 36, 37, 40):
+            x, z = SHORTCUT_XZ[sq]
+            along_x = sq in (32, 36)  # north-south street: the gate spans east-west
+            for side in (-1, 1):
+                gx, gz = (x + side * 3.0, z) if along_x else (x, z + side * 3.0)
+                out.append(_model("#Cylinder", (gx, t + 2.6, gz), (0.5, 5.2, 0.5), "#e8d1a3"))
+                out.append(_model("#Cone", (gx, t + 5.2, gz), (0.8, 1.0, 0.8), "#ff7a1a"))
+            beam = (6.4, 0.5, 0.5) if along_x else (0.5, 0.5, 6.4)
+            out.append(_box((x, t + 4.9, z), beam, "#a0612d"))
+            yaw = 0 if along_x else 90
+            for back in (0, 1):
+                off = (0.27 if back else -0.27)
+                bx, bz = (x, z + off) if along_x else (x + off, z)
+                out.append(
+                    f'Model {{ source: "#Rectangle"; position: {v3(bx, t + 4.0, bz)}; eulerRotation.y: {yaw + 180 * back}; '
+                    f'scale: {sc(2.6, 1.3, 1)}; castsShadows: false\n'
+                    f' materials: PrincipledMaterial {{ roughness: 0.6; baseColorMap: Texture {{ source: "{self.sign_url}"; '
+                    f'scaleU: 0.25; scaleV: 0.2; positionU: 0.25; positionV: 0 }} }} }}\n')
         return "".join(out)
 
     def _traffic(self) -> str:
-        out = []
         inner = self.route(rrect_route(ROAD_IN + 2.0, 6.0, 360, clockwise=True))
         outer = self.route(rrect_route(ROAD_OUT - 2.0, 8.0, 400))
         rng = random.Random(5)
-        for lane, n, lap in ((inner, 12, 42000), (outer, 13, 48000)):
+        parts = {k: [] for k in ("body", "glass", "roof", "wheel", "head", "tail")}
+        for lane, n, lap in ((inner, 13, 42.0), (outer, 14, 48.0)):
             for k in range(n):
                 bus = k % 6 == 3
                 col = "#ffbe0b" if k % 6 == 1 else ("#e63946" if bus else rng.choice(CAR_COLORS))
-                out.append(f'Car {{ route: {lane}; t0: {k / n + rng.uniform(-0.01, 0.01):.3f}; lap: {lap}; col: "{col}"; '
-                           f'bus: {"true" if bus else "false"} }}\n')
-        return "".join(out)
+                c = len(self.cars)
+                self.cars.append([lane, round(k / n + rng.uniform(-0.01, 0.01), 3), lap])
+                S = 1.7
+                yaw = f"root.yawR(root.cp, {c})"
+
+                def add(part, lx, ly, lz, size, colour, rot=yaw):
+                    parts[part].append(f'InstanceListEntry {{ position: root.at3(root.cp, {c}, {lx}, {ly}, {lz}); eulerRotation: {rot}; '
+                                       f'scale: {sc(*(v * S for v in size))}; color: "{colour}" }}')
+
+                if bus:
+                    add("body", 0, 95, 0, (1.5, 1.5, 4.6), col)
+                    add("glass", 0, 140, 0, (1.52, 0.45, 4.3), "#bfe6ff")
+                    add("roof", 0, 172, 0, (1.5, 0.12, 4.6), col)
+                    wx, wz, hz, hy = 72, 160, 231, 80
+                else:
+                    add("body", 0, 48, 0, (1.3, 0.55, 2.5), col)
+                    add("glass", 0, 95, -15, (1.15, 0.45, 1.3), "#bfe6ff")
+                    add("roof", 0, 120, -15, (1.18, 0.1, 1.35), col)
+                    wx, wz, hz, hy = 62, 80, 126, 52
+                for sx in (-1, 1):
+                    for sz in (-1, 1):
+                        add("wheel", sx * wx, 28, sz * wz, (0.56, 0.24, 0.56), "#2d2840", f"root.wheelR(root.cp, {c})")
+                    add("head", sx * (wx - 22), hy, hz, (0.3, 0.14, 0.04), "#fff6b0")
+                    add("tail", sx * (wx - 22), hy, -hz, (0.3, 0.14, 0.04), "#ff3b3b")
+        looks = {"body": ('"#Cube"', "0.35", "castsShadows: !root.lowQuality", ""),
+                 "glass": ('"#Cube"', "0.1", "castsShadows: false", ""),
+                 "roof": ('"#Cube"', "0.4", "castsShadows: false", ""),
+                 "wheel": ('"#Cylinder"', "0.8", "castsShadows: false", ""),
+                 "head": ('"#Cube"', "0.3", "castsShadows: false",
+                          "emissiveFactor: root.night ? Qt.vector3d(1.4, 1.3, 0.9) : Qt.vector3d(0.3, 0.3, 0.2)"),
+                 "tail": ('"#Cube"', "0.3", "castsShadows: false",
+                          "emissiveFactor: root.night ? Qt.vector3d(1.2, 0.1, 0.1) : Qt.vector3d(0.2, 0, 0)")}
+        return "".join(_instanced_parts(parts[k], *looks[k]) for k in parts)
 
     def _people(self) -> str:
-        out = []
         inner_walk = self.route(rrect_route(BOARD_HALF + 1.4, 1.5, 360))
         outer_walk = self.route(rrect_route(ROAD_OUT + 1.0, 1.5, 420, clockwise=True))
         outer_walk2 = self.route(rrect_route(ROAD_OUT + 2.0, 1.5, 420))
         rng = random.Random(6)
-        for lane, n in ((inner_walk, 14), (outer_walk, 16), (outer_walk2, 12)):
+        parts = {k: [] for k in ("legs", "body", "arms", "head", "hair", "cap", "pack")}
+
+        def person(arr: str, k: int, S: float) -> None:
+            shirt, skin = rng.choice(SHIRTS), rng.choice(SKINS)
+            trousers = rng.choice(("#3a3550", "#2b4c7e", "#5c4033", "#4a4e5a", "#6b7280", "#1d3557"))
+            hair = rng.choice(("#2d1b0e", "#5a3825", "#d4a017", "#1a1a1a", "#8b4513", "#c0c0c0"))
+            yaw = f"root.yawR({arr}, {k})"
+            for side in (-1, 1):
+                parts["legs"].append(f'InstanceListEntry {{ position: root.legP({arr}, {k}, {side}); eulerRotation: root.legR({arr}, {k}, {side}); '
+                                     f'scale: {sc(0.15 * S, 0.44 * S, 0.15 * S)}; color: "{trousers}" }}')
+                parts["arms"].append(f'InstanceListEntry {{ position: root.armP({arr}, {k}, {side}); eulerRotation: root.armR({arr}, {k}, {side}); '
+                                     f'scale: {sc(0.11 * S, 0.4 * S, 0.11 * S)}; color: "{shirt}" }}')
+            parts["body"].append(f'InstanceListEntry {{ position: root.at3({arr}, {k}, 0, 70, 0); eulerRotation: {yaw}; '
+                                 f'scale: {sc(0.42 * S, 0.46 * S, 0.3 * S)}; color: "{shirt}" }}')
+            parts["head"].append(f'InstanceListEntry {{ position: root.at3({arr}, {k}, 0, 110, 0); eulerRotation: {yaw}; '
+                                 f'scale: {sc(0.32 * S, 0.33 * S, 0.32 * S)}; color: "{skin}" }}')
+            parts["hair"].append(f'InstanceListEntry {{ position: root.at3({arr}, {k}, 0, 119, -3); eulerRotation: {yaw}; '
+                                 f'scale: {sc(0.34 * S, 0.2 * S, 0.34 * S)}; color: "{hair}" }}')
+            extra = rng.random()
+            if extra < 0.3:
+                parts["cap"].append(f'InstanceListEntry {{ position: root.at3({arr}, {k}, 0, 124, 3); eulerRotation: {yaw}; '
+                                    f'scale: {sc(0.37 * S, 0.08 * S, 0.42 * S)}; color: "{rng.choice(SHIRTS)}" }}')
+            elif extra < 0.55:
+                parts["pack"].append(f'InstanceListEntry {{ position: root.at3({arr}, {k}, 0, 74, -19); eulerRotation: {yaw}; '
+                                     f'scale: {sc(0.3 * S, 0.36 * S, 0.14 * S)}; color: "{rng.choice(SHIRTS)}" }}')
+
+        for lane, n in ((inner_walk, 16), (outer_walk, 22), (outer_walk2, 18)):
             for k in range(n):
-                lap = rng.randint(160000, 240000)
-                out.append(f'Person {{ route: {lane}; t0: {(k + rng.uniform(0, 0.6)) / n:.3f}; lap: {lap}; '
-                           f'shirt: "{rng.choice(SHIRTS)}"; skin: "{rng.choice(SKINS)}" }}\n')
+                S = rng.uniform(1.25, 1.6) if rng.random() > 0.2 else rng.uniform(0.95, 1.1)  # some children too
+                self.walkers.append([lane, round((k + rng.uniform(0, 0.6)) / n, 3), round(rng.uniform(150, 240), 1),
+                                     round(S, 2), round(rng.uniform(5.5, 7.5), 2)])
+                person("root.wp", len(self.walkers) - 1, S)
         # a cheering crowd on the pavement right next to the board
-        rng = random.Random(8)
         r = BOARD_HALF + 0.6
-        for k in range(20):
+        for k in range(32):
             u = rng.uniform(-r + 4, r - 4)
             x, z = ((u, r), (r, u), (-r, u), (u, -r))[k % 4]
-            yaw = math.degrees(math.atan2(-x if abs(x) >= abs(z) else 0, -z if abs(z) > abs(x) else 0))
-            out.append(f'Fan {{ position: {v3(x, 0.14, z)}; eulerRotation.y: {yaw:.0f}; shirt: "{rng.choice(SHIRTS)}"; '
-                       f'skin: "{rng.choice(SKINS)}"; phase: {rng.uniform(0, 6):.2f} }}\n')
-        return "".join(out)
+            yaw = math.atan2(-x if abs(x) >= abs(z) else 0, -z if abs(z) > abs(x) else 0)
+            S = rng.uniform(1.3, 1.6)
+            self.fans.append([round(x * 100, 1), round(z * 100, 1), round(yaw, 3), round(S, 2), round(rng.uniform(0, 6), 2)])
+            person("root.fp", len(self.fans) - 1, S)
+        looks = {"legs": '"#Cylinder"', "body": '"#Cylinder"', "arms": '"#Cylinder"', "head": '"#Sphere"',
+                 "hair": '"#Sphere"', "cap": '"#Cylinder"', "pack": '"#Cube"'}
+        return "".join(_instanced_parts(parts[k], looks[k], "0.75", "castsShadows: false", "") for k in parts)
 
     def _sky(self) -> str:
         out = []
@@ -1065,6 +1249,105 @@ class CityBuilder:
                 f'    Prim {{ source: "#Sphere"; y: 30; scale: Qt.vector3d(12.1, 3, 12.1); col: "white"; castsShadows: false }}\n'
                 f'    Prim {{ source: "#Cube"; y: -1000; scale: Qt.vector3d(2.6, 2.0, 2.6); col: "#a0612d" }}\n'
                 f'  }}\n}}\n')
+        return "".join(out)
+
+    def _details(self) -> str:
+        """The little things that make it a busy city: a big wheel by the harbour, clouds, boats,
+        traffic lights, bus stops, flower boxes and things on the roofs."""
+        out = []
+        rng = random.Random(12)
+        # a Ferris wheel on the west quay
+        wx, wz, r = -62.0, QUAY_Z - 6.0, 13.0
+        out.append(_box((wx, 0.3, wz), (14, 0.6, 8), "#b9a98f", "castsShadows: false"))
+        for side in (-1, 1):
+            for lean in (-1, 1):
+                out.append(_box((wx + lean * 3.2, r / 2 + 1, wz + side * 1.4), (0.5, r + 4, 0.5), "#e8e2d6",
+                                f"eulerRotation.z: {lean * 14}"))
+        spokes, rim = [], []
+        for k in range(16):
+            a = k * 360 / 16
+            spokes.append(((0, 0, 0), (0.18, r * 2, 0.18), "#ffffff", (0, 0, a)))
+            rad = math.radians(a + 11.25)
+            rim.append(((math.cos(rad) * r * 100 / 100, math.sin(rad) * r * 100 / 100, 0), (0.3, 5.2, 0.3), "#ff5d73", (0, 0, a + 11.25)))
+        out.append(f'Node {{ position: {v3(wx, r + 2, wz)}; eulerRotation.z: root.time * 6\n'
+                   + _instances("#Cube", spokes, "castsShadows: false")
+                   + _instances("#Cube", rim, "castsShadows: false") + "}\n")
+        cabins = []
+        for k in range(12):
+            a0 = k * 2 * math.pi / 12
+            cabins.append(f'InstanceListEntry {{ position: Qt.vector3d({wx * 100:.0f} + Math.cos({a0:.3f} + root.time * 0.10472) * {r * 100:.0f}, '
+                          f'{(r + 2) * 100:.0f} + Math.sin({a0:.3f} + root.time * 0.10472) * {r * 100:.0f} - 150, {wz * 100:.0f}); '
+                          f'scale: Qt.vector3d(2.0, 2.2, 1.8); color: "{PALETTE[k % len(PALETTE)]}" }}')
+        out.append(_instanced_parts(cabins, '"#Cube"', "0.5", "castsShadows: false", ""))
+        out.append(_box((wx, r + 2, wz), (1.4, 1.4, 3.2), "#3a3550", "castsShadows: false"))
+        # puffy clouds drifting round the sky
+        puffs = []
+        for k in range(12):
+            a = k * 2 * math.pi / 12 + rng.uniform(-0.2, 0.2)
+            d = rng.uniform(140, 230)
+            cx, cy, cz = math.cos(a) * d, rng.uniform(70, 110), math.sin(a) * d
+            for _ in range(4):
+                puffs.append(((cx + rng.uniform(-14, 14), cy + rng.uniform(-3, 4), cz + rng.uniform(-8, 8)),
+                              (rng.uniform(18, 32), rng.uniform(8, 13), rng.uniform(14, 22)), "#ffffff", None))
+        out.append('Node { eulerRotation.y: root.time * 0.6; visible: !root.night\n' + _instances("#Sphere", puffs, "castsShadows: false", 1.0)
+                   + "}\n")
+        # little boats sailing across the harbour
+        for k, (z, lap, col) in enumerate(((QUAY_Z - 30, 70.0, "#ff5d5d"), (QUAY_Z - 48, 95.0, "#3a86ff"), (QUAY_Z - 20, 55.0, "#ffbe0b"))):
+            out.append(
+                f'Node {{ property real u: ((root.time / {lap}) + {k * 0.37:.2f}) % 1\n'
+                f'  position: Qt.vector3d(-14000 + 28000 * (u < 0.5 ? u * 2 : 2 - u * 2), -30 + Math.sin(root.time * 1.4 + {k}) * 10, {z * 100:.0f})\n'
+                f'  eulerRotation.y: u < 0.5 ? 90 : -90\n'
+                f'  Prim {{ source: "#Cube"; y: 40; scale: Qt.vector3d(1.6, 0.8, 4.2); col: "{col}" }}\n'
+                f'  Prim {{ source: "#Cube"; y: 95; z: -40; scale: Qt.vector3d(1.3, 0.8, 1.4); col: "#ffffff"; castsShadows: false }}\n'
+                f'  Prim {{ source: "#Cube"; y: -20; z: -250 ; scale: Qt.vector3d(1.4, 0.05, 2.5); col: "#e6f7ff"; castsShadows: false }}\n'
+                f'}}\n')
+        # traffic lights where the side streets meet the ring road
+        poles, boxes = [], []
+        mid = ROAD_OUT + 0.8
+        for x, z in ((-5.5, mid), (5.5, mid), (mid, -5.5), (mid, 5.5), (-mid, -5.5), (-mid, 5.5)):
+            poles.append(((x, 2.0, z), (0.16, 4.0, 0.16), "#3a3550", None))
+            boxes.append(((x, 4.3, z), (0.45, 1.2, 0.45), "#2d2840", None))
+        out.append(_instances("#Cylinder", poles, "castsShadows: false"))
+        out.append(_instances("#Cube", boxes, "castsShadows: false"))
+        for k, (x, z) in enumerate(((-5.5, mid), (5.5, mid), (mid, -5.5), (mid, 5.5), (-mid, -5.5), (-mid, 5.5))):
+            lit = "(root.time % 12) < 6" if k % 2 else "(root.time % 12) >= 6"
+            for j, (col, cond) in enumerate((("#ff3b3b", f"!({lit})"), ("#2ee66b", lit))):
+                out.append(f'Prim {{ source: "#Sphere"; castsShadows: false; position: {v3(x, 4.65 - j * 0.6, z)}; scale: Qt.vector3d(0.3, 0.3, 0.3)\n'
+                           f'  col: {cond} ? "{col}" : "#3a3550"; glow: {cond} ? 1.2 : 0 }}\n')
+        # bus stops on the outer pavement
+        for x, z, yaw in ((-22.0, ROAD_OUT + 2.2, 0), (22.0, ROAD_OUT + 2.2, 0), (ROAD_OUT + 2.2, -22.0, 90), (-ROAD_OUT - 2.2, 22.0, 90)):
+            out.append(f'Node {{ position: {v3(x, 0.14, z)}; eulerRotation.y: {yaw}\n'
+                       + _box((0, 2.6, 0), (4.0, 0.15, 1.6), "#3a86ff") + _box((0, 1.3, 0.7), (4.0, 2.4, 0.08), "#bfe6ff", "castsShadows: false")
+                       + _box((0, 0.5, 0.2), (3.4, 0.12, 0.6), "#a0612d", "castsShadows: false")
+                       + _box((-2.2, 1.6, 0), (0.12, 3.2, 0.12), "#3a3550") + _box((2.2, 1.6, 0), (0.12, 3.2, 0.12), "#3a3550")
+                       + "}\n")
+        # flower boxes lining the shortcut streets through the town square
+        pots, flowers = [], []
+        for a in (-8.0, -5.0, 5.0, 8.0):
+            for b in (-4.3, 4.3):
+                for x, z, size in ((b, a, (0.7, 0.6, 1.6)), (a, b, (1.6, 0.6, 0.7))):
+                    pots.append(((x, BOARD_TOP + 0.3, z), size, "#a0612d", None))
+                    flowers.append(((x, BOARD_TOP + 0.75, z), (size[0] * 0.85, 0.5, size[2] * 0.85),
+                                    rng.choice(("#ff6b6b", "#ffd43b", "#ff8cc6", "#b388ff")), None))
+        out.append(_instances("#Cube", pots, "castsShadows: false"))
+        out.append(_instances("#Sphere", flowers, "castsShadows: false", 0.9))
+        # things on the roofs: water towers, air conditioners, aerials
+        tanks, tank_tops, acs, aerials = [], [], [], []
+        for x, z, w, d, h in self.buildings:
+            roll = rng.random()
+            if roll < 0.3:
+                tx, tz = x + rng.uniform(-w / 4, w / 4), z + rng.uniform(-d / 4, d / 4)
+                tanks.append(((tx, h + 1.4, tz), (1.8, 2.2, 1.8), "#a0612d", None))
+                tank_tops.append(((tx, h + 2.5, tz), (2.1, 1.1, 2.1), "#6b4226", None))
+            elif roll < 0.65:
+                for _ in range(2):
+                    acs.append(((x + rng.uniform(-w / 3, w / 3), h + 0.6, z + rng.uniform(-d / 3, d / 3)), (1.4, 0.9, 1.0), "#cfd8e3", None))
+            elif roll < 0.85:
+                aerials.append(((x + rng.uniform(-w / 4, w / 4), h + 2.5, z + rng.uniform(-d / 4, d / 4)), (0.1, 5.0, 0.1), "#6b7280", None))
+        out.append(_instances("#Cylinder", tanks, "castsShadows: false"))
+        out.append(_instances("#Cone", tank_tops, "castsShadows: false"))
+        out.append(_instances("#Cube", acs, "castsShadows: false"))
+        out.append(_instances("#Cylinder", aerials, "castsShadows: false"))
         return "".join(out)
 
     def _game_objects(self) -> str:
@@ -1098,6 +1381,12 @@ class CityBuilder:
                    'emissiveFactor: Qt.vector3d(0.8, 0.7, 0) } }\n')
         for k in range(4):
             out.append(f'Pawn {{ objectName: "pawn{k}"; visible: false }}\n')
+        for k in range(2):  # the "which way?" arrows at a fork
+            out.append(f'Node {{ objectName: "arrow{k}"; visible: false; property color col: "white"\n'
+                       f'  Node {{ y: 150 + Math.sin(root.time * 5) * 30\n'
+                       f'    Prim {{ source: "#Cube"; z: -80; scale: Qt.vector3d(0.9, 0.3, 2.0); col: parent.parent.col; glow: 0.6; castsShadows: false }}\n'
+                       f'    Prim {{ source: "#Cone"; z: 60; eulerRotation.x: 90; scale: Qt.vector3d(2.0, 1.4, 0.6); col: parent.parent.col; glow: 0.6; castsShadows: false }}\n'
+                       f'  }}\n}}\n')
         for k in range(2):
             out.append(f'Die {{ objectName: "die{k}"; visible: {"true" if k == 0 else "false"}; '
                        f'position: {v3(BOARD_HALF - 3, BOARD_TOP + DIE_HALF_M, BOARD_HALF - 3)} }}\n')
@@ -1134,6 +1423,9 @@ class CityView(QQuickWidget if HAVE_QUICK else object):
         stamp = random.randint(0, 10 ** 9)
         builder = CityBuilder(geo, squares, _save(board_image, f"board_{stamp}.jpg"), _save(signs_texture(signs), f"signs_{stamp}.jpg"),
                               _save(windows_texture(), "windows.png"), _save(dice_texture(die_kinds), "dice.png"), die_faces)
+        builder.urls = {"@@LITWINDOWS@@": _save(lit_windows_texture(), "windows_lit.png"),
+                        "@@SKYDAY@@": _save(sky_texture(False), "sky_day.jpg"),
+                        "@@SKYNIGHT@@": _save(sky_texture(True), "sky_night.jpg")}
         self.builder = builder
         qml_path = os.path.join(_texture_dir(), f"city_{stamp}.qml")
         with open(qml_path, "w", encoding="utf-8") as f:
@@ -1153,11 +1445,12 @@ class CityView(QQuickWidget if HAVE_QUICK else object):
         self.dice = [find(f"die{k}") for k in range(2)]
         self.lots = {sq.index: find(f"lot{sq.index}") for sq in squares if sq.kind == "word"}
         self.highlight_obj = find("highlight")
+        self.arrows = [find(f"arrow{k}") for k in range(2)]
         self.pot_obj = find("potpile")
         self.ok = all(o is not None for o in [self.view, self.cam, *self.pawns, *self.dice, self.highlight_obj])
         self._frames = 0
         self._fps_clock = None
-        self.quickWindow().frameSwapped.connect(self._count_frame)
+        self.quickWindow().afterFrameEnd.connect(self._count_frame)  # (a QQuickWidget never "swaps")
         self.fps = 0.0
         self._slow_seconds = 0
 
@@ -1219,6 +1512,32 @@ class CityView(QQuickWidget if HAVE_QUICK else object):
         r.setProperty("erupt", erupt)
         if self.pot_obj is not None:
             self.pot_obj.setProperty("amount", float(pot))
+
+    def set_night(self, on: bool) -> None:
+        self.root.setProperty("night", on)
+
+    def set_beacons(self, on: bool) -> None:
+        if self.root.property("beacons") != on:
+            self.root.setProperty("beacons", on)
+
+    def set_arrows(self, arrows: list[tuple[float, float, float, str]]) -> None:
+        for k, o in enumerate(self.arrows):
+            if o is None:
+                continue
+            if k < len(arrows):
+                x, z, yaw, col = arrows[k]
+                o.setProperty("visible", True)
+                o.setProperty("position", QVector3D(x * 100, BOARD_TOP * 100, z * 100))
+                o.setProperty("eulerRotation", QVector3D(0, yaw, 0))
+                o.setProperty("col", QColor(col))
+            elif o.property("visible"):
+                o.setProperty("visible", False)
+
+    def set_focus(self, pos, eye, target) -> None:
+        """The light that follows the play, and the sun turning to shine the way the camera looks."""
+        self.root.setProperty("focus", QVector3D(pos[0] * 100, pos[1] * 100, pos[2] * 100))
+        yaw = math.degrees(math.atan2(-(target[0] - eye[0]), -(target[2] - eye[2])))
+        self.root.setProperty("sunYaw", yaw + 35.0)
 
     def project(self, x: float, y: float, z: float) -> tuple[float, float] | None:
         """World (m) -> this widget's pixel coordinates (None if behind the camera)."""

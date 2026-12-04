@@ -38,7 +38,7 @@ from .engine import (
     star,
     text,
 )
-from .opoly_city import (BOARD_HALF as BOARD_HALF_M, PLAZA_HALF as PLAZA_HALF_M, BOARD_TOP, DIE_HALF_M, HAVE_QUICK, PLOT_DEPTH, POT_POS, TILE_DEPTH, M, CityView, outward, path_dir,
+from .opoly_city import (BOARD_HALF as BOARD_HALF_M, PLAZA_HALF as PLAZA_HALF_M, SHORTCUT_XZ, FOUNTAIN_POS, BOARD_TOP, DIE_HALF_M, HAVE_QUICK, PLOT_DEPTH, POT_POS, TILE_DEPTH, M, CityView, outward, path_dir,
                          square_xz)
 from .pirate_island import (
     DIE_TOP,
@@ -84,6 +84,27 @@ ROUNDS_FOR_PLAYERS = {1: 16, 2: 10, 3: 8, 4: 6}
 CHARACTERS = ("captain", "parrot", "crab", "monkey")
 CHARACTER_NAMES = {"captain": "Captain", "parrot": "Polly Parrot", "crab": "Crabby", "monkey": "Cheeky Monkey"}
 MINI_REWARD = {0: 1, 1: 2, 2: 4, 3: 6}
+STAR_GOLD = 2
+
+# Shortcuts through the middle of the city, Mario Party style. From the mini-game squares on the
+# south (4) and west (12) sides a pawn can turn off into town; they meet at the fountain in the town
+# square (34), where you choose again: north (out at 20) or east (out at 28).
+SHORTCUT_KINDS = {32: "star", 33: "chest", 34: "fountain", 35: "star", 36: "map",
+                  37: "star", 38: "chest", 39: "star", 40: "map"}
+N_ALL = N_SQUARES + len(SHORTCUT_KINDS)  # 41 squares in all
+NEXT = {4: [5, 32], 12: [13, 37], 32: [33], 33: [34], 34: [35, 39], 35: [36], 36: [20],
+        37: [38], 38: [34], 39: [40], 40: [28]}
+PREV = {32: 4, 33: 32, 34: 33, 35: 34, 36: 35, 37: 12, 38: 37, 39: 34, 40: 39}
+PATH_NAMES = {5: "Keep going round", 13: "Keep going round", 32: "Shortcut through town",
+              37: "Shortcut through town", 35: "Up to the harbour", 39: "Out to the east side"}
+
+
+def next_squares(pos: int) -> list[int]:
+    return NEXT.get(pos, [(pos + 1) % N_SQUARES])
+
+
+def prev_square(pos: int) -> int:
+    return PREV.get(pos, (pos - 1) % N_SQUARES)
 
 
 @dataclass(frozen=True)
@@ -167,6 +188,8 @@ def build_board(words: list[str], rng: random.Random) -> list[Square]:
             squares.append(Square(i, "word", next(dealt), side * 2 + (0 if pos < 4 else 1)))
         else:
             squares.append(Square(i, SIDE_KINDS[pos]))
+    for i, kind in SHORTCUT_KINDS.items():
+        squares.append(Square(i, kind))
     return squares
 
 
@@ -191,6 +214,9 @@ class OpolyGame:
         self.current = 0
         self.pot = POT_START
         self._deck: list[OpolyCard] = []
+        # every word's tally this game, so the cards, chests and stars can pick the least practised
+        self.word_seen = {w: 0 for w in self.words}
+        self.word_right = {w: 0 for w in self.words}
 
     # -- state ------------------------------------------------------------------
     @property
@@ -251,14 +277,60 @@ class OpolyGame:
             return [max(1, min(6, steer or self.rng.randint(1, 6)))]
         return [self.rng.choice(DICE[kind].faces)]
 
-    def step(self, direction: int = 1) -> int:
-        """Move one square; sailing forward onto/past SET SAIL earns the salary (returned)."""
+    def next_squares(self, pos: int | None = None) -> list[int]:
+        return next_squares(self.player.pos if pos is None else pos)
+
+    def prev_square(self, pos: int | None = None) -> int:
+        return prev_square(self.player.pos if pos is None else pos)
+
+    def step_to(self, to: int, forward: bool = True) -> int:
+        """Move to a neighbouring square; sailing forward onto/past SET SAIL earns the salary (returned)."""
         p = self.player
-        p.pos = (p.pos + direction) % N_SQUARES
-        if direction > 0 and p.pos == SET_SAIL:
+        p.pos = to
+        if forward and to == SET_SAIL:
             p.gold += SALARY
             return SALARY
         return 0
+
+    def step(self, direction: int = 1) -> int:
+        """One square forward (the first way, at a fork) or back."""
+        if direction > 0:
+            return self.step_to(self.next_squares()[0])
+        return self.step_to(self.prev_square(), forward=False)
+
+    # -- practising every word ---------------------------------------------------
+    def words_by_need(self) -> list[str]:
+        """The child's words, least practised this game first (ties in a random order)."""
+        order = list(self.words)
+        self.rng.shuffle(order)
+        return sorted(order, key=lambda w: (self.word_seen.get(w, 0), self.word_right.get(w, 0)))
+
+    def pick_word(self) -> str:
+        return self.words_by_need()[0]
+
+    def note_word(self, word: str, ok: bool) -> None:
+        self.word_seen[word] = self.word_seen.get(word, 0) + 1
+        if ok:
+            self.word_right[word] = self.word_right.get(word, 0) + 1
+
+    def words_practised(self) -> int:
+        return sum(1 for w in self.words if self.word_seen.get(w))
+
+    def star(self, ok: bool) -> int:
+        if not ok:
+            return 0
+        self.player.gold += STAR_GOLD
+        self.player.words_read += 1
+        return STAR_GOLD
+
+    def fountain(self, ok: bool) -> str | None:
+        """Read the word at the fountain for a magic die."""
+        if not ok:
+            return None
+        self.player.words_read += 1
+        die = self.rng.choice(SPECIAL_DICE)
+        self.give(die)
+        return die
 
     def pay(self, frm: int, to: int | None, amount: int) -> int:
         """Pay up to `amount` (nobody goes below 0 - there's no going bust here). `to=None` = the pot."""
@@ -313,7 +385,7 @@ class OpolyGame:
         if not self._deck:
             self._deck = list(OPOLY_CARDS)
             self.rng.shuffle(self._deck)
-        return self._deck.pop(), self.rng.choice(self.words)
+        return self._deck.pop(), self.pick_word()
 
     def resolve_card(self, card: OpolyCard, ok: bool = True) -> dict:
         """Everything except the storm's slide back (which the canvas animates square by square)."""
@@ -401,18 +473,31 @@ def quick_game_keys() -> list[str]:
     return ["flash", "pop", "whack", "catch", "memory", "peek", "scramble"]
 
 
+QUICK_SECONDS = {"flash": 25, "whack": 25, "catch": 25, "pop": 35, "peek": 35, "memory": 35, "scramble": 35}
+QUICK_INTRO = 2.6  # the 3-2-1 countdown before a game starts
+
+
 def make_quick_game(key: str, words: list[str], rng: random.Random, on_finish, parent=None):
-    """A short (20-30 second) version of an arcade game, using the child's words."""
+    """A short version of an arcade game using the child's words - never more than about 40 seconds
+    (countdown included): every game gets a hard time limit, and the round-based ones are shorter too.
+    `words` should come most-needed first: games that only use a few words take the first ones."""
     from . import games
 
     if not _QUICK:
         class QuickMixin:
-            quick_seconds = 0
+            quick_seconds = 35
 
             def start_game(self) -> None:
                 super().start_game()
-                if self.quick_seconds:
-                    self.start_timer(self.quick_seconds)
+                self.start_timer(self.quick_seconds)
+
+            def tick(self, dt: float) -> None:
+                super().tick(dt)
+                if self.state == "play" and self.timer_total and self.timer_left <= 0:
+                    self.finish(*self.times_up())
+
+            def times_up(self) -> tuple[float, list[str]]:
+                return self.score, ["Time's up!"]
 
             def keyPressEvent(self, event) -> None:
                 if self.state == "done" and event.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
@@ -421,21 +506,35 @@ def make_quick_game(key: str, words: list[str], rng: random.Random, on_finish, p
                     return
                 super().keyPressEvent(event)
 
+        def pop_up(self):
+            return self.score, [f"Time's up! {self.score} popped first try"]
+
+        def peek_up(self):
+            return self.score, [f"Time's up! {self.score} remembered"]
+
+        def memory_up(self):
+            left = len(self.words) - self.pairs
+            return self.moves + left * 4, [f"Time's up! {self.pairs} of {len(self.words)} pairs found"]
+
+        def train_up(self):
+            left = len(self.order) - self.i
+            return self.oops + left * 3, [f"Time's up! {self.i} of {len(self.order)} words built"]
+
         specs = {
-            "flash": (games.RocketBlitz, {"quick_seconds": 25, "star_thresholds": (4, 7, 11)}),
-            "pop": (games.BubblePop, {"ROUNDS": 4, "star_thresholds": (2, 3, 4)}),
-            "whack": (games.WhackAWord, {"quick_seconds": 25, "star_thresholds": (3, 6, 9)}),
-            "catch": (games.WordCatcher, {"quick_seconds": 25, "star_thresholds": (3, 6, 9)}),
-            "memory": (games.MemoryMatch, {}),
-            "peek": (games.PeekabooOwl, {"ROUNDS": 4, "star_thresholds": (2, 3, 4)}),
-            "scramble": (games.LetterTrain, {}),
+            "flash": (games.RocketBlitz, {"star_thresholds": (4, 7, 11)}),
+            "pop": (games.BubblePop, {"ROUNDS": 4, "star_thresholds": (2, 3, 4), "times_up": pop_up}),
+            "whack": (games.WhackAWord, {"star_thresholds": (3, 6, 9)}),
+            "catch": (games.WordCatcher, {"star_thresholds": (3, 6, 9)}),
+            "memory": (games.MemoryMatch, {"times_up": memory_up}),
+            "peek": (games.PeekabooOwl, {"ROUNDS": 4, "star_thresholds": (2, 3, 4), "times_up": peek_up}),
+            "scramble": (games.LetterTrain, {"times_up": train_up}),
         }
         for k, (base, attrs) in specs.items():
-            _QUICK[k] = type(f"Quick{base.__name__}", (QuickMixin, base), dict(attrs))
+            _QUICK[k] = type(f"Quick{base.__name__}", (QuickMixin, base), dict(attrs, quick_seconds=QUICK_SECONDS[k]))
     words = [w for w in words if w.strip()] or ["?"]
-    limit = {"memory": 4, "scramble": 3}.get(key)
-    if limit and len(words) > limit:
-        words = rng.sample(words, limit)
+    limit = {"memory": 3, "scramble": 2}.get(key)
+    if limit:
+        words = words[:limit]
     return _QUICK[key](words, on_finish=on_finish, parent=parent)
 
 
@@ -761,6 +860,9 @@ class PirateOpoly(PirateIsland):
         self.erupt_t = -99.0
         self.cheer_t = -99.0
         self.flyover_round = 1
+        self.map_view = False
+        self.night = getattr(self, "night", False)  # kept across "Play again"
+        self.path_options: list[int] = []
         self.cheer_at: dict[int, float] = {}  # player -> when they last celebrated
         self.sad_at: dict[int, float] = {}
         self._fps = 0.0
@@ -782,6 +884,7 @@ class PirateOpoly(PirateIsland):
                                 GROUP_COLORS, parent=self)
                 if city.ok:
                     self.city = city
+                    city.set_night(getattr(self, "night", False))
                 else:
                     self.city_error = city.errors_text
                     city.deleteLater()
@@ -856,15 +959,15 @@ class PirateOpoly(PirateIsland):
         values = self.game.roll(kind, steer)
         self.roll_value = sum(values)
         self.roll_values = values
-        pos = self.game.player.pos
-        n = self.geo.n
+        ahead = self.game.player.pos
         landing = []
         for k in range(len(values)):
-            x, z = self._spot((pos + 2 + k) % n)
-            side = ((pos + 2 + k) % n) // (self.geo.side - 1)
-            ox, oz = outward(side)
-            dx, dz = path_dir(side)
-            a, b = self.rng.uniform(-1.2, 1.2), self.rng.uniform(-3.0, -1.9)  # the inner half: pawns walk the outer half
+            for _ in range(2 if k == 0 else 1):  # two squares ahead, then the next one
+                ahead = self.game.next_squares(ahead)[0]
+            x, z, dx, dz, ox, oz = self._sq_frame(ahead)
+            x, z = self._spot(ahead)
+            far = -3.0 if ahead < N_SQUARES else -1.0
+            a, b = self.rng.uniform(-1.2, 1.2), self.rng.uniform(far, far + 1.1)  # beside the path pawns walk
             landing.append((x + dx * a + ox * b, z + dz * a + oz * b))
         px, _py, pz = self._pawn_m(self.game.current)
         hx, hz = self._heading(self.game.current)
@@ -931,33 +1034,58 @@ class PirateOpoly(PirateIsland):
     def _pot_screen(self) -> tuple[float, float]:
         return self._screen(*POT_XYZ)
 
-    def _spot(self, i: int, slot: int = 0, crowd: int = 1) -> tuple[float, float]:
+    def _sq_frame(self, i: int) -> tuple[float, float, float, float, float, float]:
+        """A square's centre (x, z), the way along the path (dx, dz) and the way out of it to the side
+        (ox, oz) - for the ring of squares that's out towards the road."""
+        if i >= N_SQUARES:
+            x, z = SHORTCUT_XZ[i]
+            nx, nz = SHORTCUT_XZ.get(next_squares(i)[0]) or square_xz(self.geo, next_squares(i)[0])
+            dx, dz = nx - x, nz - z
+            n = math.hypot(dx, dz) or 1.0
+            dx, dz = dx / n, dz / n
+            return x, z, dx, dz, dz, -dx
         x, z = square_xz(self.geo, i)
         side = i // (self.geo.side - 1)
-        ox, oz = outward(side)
         dx, dz = path_dir(side)
-        if i % (self.geo.side - 1) == 0:
+        ox, oz = outward(side)
+        return x, z, dx, dz, ox, oz
+
+    def _spot(self, i: int, slot: int = 0, crowd: int = 1) -> tuple[float, float]:
+        x, z, dx, dz, ox, oz = self._sq_frame(i)
+        if i < N_SQUARES and i % (self.geo.side - 1) == 0:
             if crowd > 1:
                 cx, cz = ((-1.4, -1.4), (1.4, -1.4), (-1.4, 1.4), (1.4, 1.4))[slot % 4]
                 x, z = x + cx, z + cz
             return x, z
-        x, z = x + ox * 1.2, z + oz * 1.2
+        if i < N_SQUARES:
+            x, z = x + ox * 1.2, z + oz * 1.2
         if crowd > 1:
             along, out = ((-1.2, -1.0), (1.2, -1.0), (-1.2, 1.1), (1.2, 1.1))[slot % 4]
             x, z = x + dx * along + ox * out, z + dz * along + oz * out
         return x, z
+
+    def _move(self, direction: int, steps: int, hop_t: float, then, hop_h: float = 0.55) -> None:
+        self.phase = "moving"
+        self.phase_t = 0.0
+        # "to" is the square the current hop goes to - chosen at each fork as the pawn reaches it
+        self.moving = {"dir": direction, "left": steps, "t": 0.0, "hop_t": hop_t, "then": then, "h": hop_h,
+                       "b": 1, "to": None}
+        self.highlight = None
 
     def _pawn_m(self, idx: int) -> tuple[float, float, float]:
         g = self.game
         pl = g.players[idx]
         if idx == g.current and self.moving is not None:
             m = self.moving
-            u = min(1.0, m["t"] / m["hop_t"])
             a = self._spot(pl.pos)
-            b = self._spot((pl.pos + m["dir"]) % self.geo.n)
+            if m["to"] is None:  # between hops, or waiting at a fork
+                return a[0], BOARD_TOP, a[1]
+            u = min(1.0, m["t"] / m["hop_t"])
+            b = self._spot(m["to"])
             e = ease_in_out(u)
             bounces = m.get("b", 1)
-            return lerp(a[0], b[0], u if bounces > 1 else e), BOARD_TOP + m["h"] * abs(math.sin(math.pi * u * bounces)), lerp(a[1], b[1], u if bounces > 1 else e)
+            k = u if bounces > 1 else e
+            return lerp(a[0], b[0], k), BOARD_TOP + m["h"] * abs(math.sin(math.pi * u * bounces)), lerp(a[1], b[1], k)
         if idx == g.current and self.flying is not None:
             f = self.flying
             u = min(1.0, f["t"] / f["dur"])
@@ -974,17 +1102,39 @@ class PirateOpoly(PirateIsland):
         """The way a pawn is going (or would go next)."""
         g = self.game
         pl = g.players[idx]
-        if idx == g.current and self.moving is not None:
+        if idx == g.current and self.moving is not None and self.moving["to"] is not None:
             a = self._spot(pl.pos)
-            b = self._spot((pl.pos + self.moving["dir"]) % self.geo.n)
+            b = self._spot(self.moving["to"])
         elif idx == g.current and self.flying is not None:
             a = self._spot(self.flying["from"])
             b = self._spot(self.flying["to"])
         else:
-            return path_dir(pl.pos // (self.geo.side - 1))
+            _x, _z, dx, dz, _ox, _oz = self._sq_frame(pl.pos)
+            return dx, dz
         dx, dz = b[0] - a[0], b[1] - a[1]
         n = math.hypot(dx, dz) or 1.0
         return dx / n, dz / n
+
+    # -- forks in the road ------------------------------------------------------
+    def _ask_path(self, options: list[int]) -> None:
+        self.phase = "choose"
+        self.phase_t = 0.0
+        self.path_options = options
+        colors = ("#2ec97a", "#3a86ff")
+        x = SCREEN_CENTRE[0]
+        self.buttons = [CanvasButton(QRectF(x - 300 + k * 310, 590, 290, 74), PATH_NAMES.get(opt, "This way"), colors[k],
+                                     lambda k=k: self._choose_path(k), icon="➜", size=21)
+                        for k, opt in enumerate(options[:2])]
+        sound.play("tick")
+        self._say(f"{self.game.player.name}, which way?", self.game.player.color)
+
+    def _choose_path(self, k: int) -> None:
+        if self.phase != "choose" or self.moving is None:
+            return
+        self.moving["to"] = self.path_options[min(k, len(self.path_options) - 1)]
+        self.buttons = []
+        self.phase = "moving"
+        sound.play("go")
 
     # -- the camera -----------------------------------------------------------
     def _sky(self) -> tuple[tuple, tuple, float]:
@@ -1003,8 +1153,12 @@ class PirateOpoly(PirateIsland):
         idx = g.current
         x, y, z = self._pawn_m(idx)
         pos = g.players[idx].pos
-        ox, oz = outward(pos // (self.geo.side - 1))
+        _sx, _sz, _dx, _dz, ox, oz = self._sq_frame(pos)
         dx, dz = self._heading(idx)
+        if self.map_view:
+            return (0.0, 100.0, 17.0), (0.0, 0.0, -1.0), 2.6
+        if ph == "choose":
+            return ((x - dx * 9.0, BOARD_TOP + 11.0, z - dz * 9.0), (x + dx * 6.0, BOARD_TOP, z + dz * 6.0), 2.4)
         if ph in ("await_roll", "steer", "rolling"):
             # just behind the pawn at street level, looking up the street
             return ((x - dx * 9.0 + ox * 2.2, BOARD_TOP + 5.0, z - dz * 9.0 + oz * 2.2),
@@ -1044,9 +1198,9 @@ class PirateOpoly(PirateIsland):
             if moving and pl.character != "crab":
                 dx, dz = self._heading(k)
             else:  # facing the street (and Crabby scuttles sideways, of course)
-                dx, dz = outward(pl.pos // (self.geo.side - 1))
+                _x, _z, _dx, _dz, dx, dz = self._sq_frame(pl.pos)
             yaw = math.degrees(math.atan2(dx, dz))
-            u = self.moving["t"] / self.moving["hop_t"] if (moving and self.moving is not None) else 0.0
+            u = self.moving["t"] / self.moving["hop_t"] if (moving and self.moving is not None and self.moving["to"] is not None) else 0.0
             c.set_pawn(k, True, (x, y, z), yaw, pl.character, pl.color,
                        flap=1.0 if (moving and pl.character == "parrot") else 0.0,
                        spin=-360 * ease_in_out(min(1.0, u)) if pl.character == "monkey" and self.moving is not None and moving else 0.0,
@@ -1072,17 +1226,58 @@ class PirateOpoly(PirateIsland):
                 if state[0]:
                     self.built_at[sq.index] = self.t
                 c.set_lot(sq.index, *state)
-        if self.highlight is not None:
+        if self.highlight is not None and self.highlight >= N_SQUARES:
+            x, z = SHORTCUT_XZ[self.highlight]
+            c.set_highlight((x, z, 5.4, 5.4))
+        elif self.highlight is not None:
             r = self.geo.square_rect(self.highlight)
             x, z = square_xz(self.geo, self.highlight)
             c.set_highlight((x, z, r.width() / 100 * M - 0.15, r.height() / 100 * M - 0.15))
         else:
             c.set_highlight(None)
+        # arrows at a fork, glowing markers over the pawns on the map, and the light that follows the play
+        arrows = []
+        if self.phase == "choose" and g is not None:
+            px, pz = self._spot(g.player.pos)
+            for k, opt in enumerate(self.path_options[:2]):
+                ox, oz = self._spot(opt)
+                dx, dz = ox - px, oz - pz
+                n = math.hypot(dx, dz) or 1.0
+                arrows.append((px + dx / n * 3.2, pz + dz / n * 3.2, math.degrees(math.atan2(dx, dz)),
+                               ("#2ec97a", "#3a86ff")[k]))
+        c.set_arrows(arrows)
+        c.set_beacons(self.map_view)
+        if g is not None:
+            fx, fy, fz = self._pawn_m(g.current)
+        else:
+            fx, fy, fz = 0.0, BOARD_TOP, 0.0
+        c.set_focus((fx, fy, fz), self.cam_eye, self.cam_target)
         since = self.t - self.kraken_t
         kraken = min(1.0, since / 0.6) * min(1.0, (4.5 - since) / 0.8) if 0 <= since < 4.5 else 0.0
         cheer = max(0.0, 1.0 - (self.t - self.cheer_t) / 2.6)
         erupt = max(0.0, 1.0 - (self.t - self.erupt_t) / 6.0)
         c.set_fx(kraken, cheer, erupt, g.pot if g is not None else POT_START)
+
+    # -- the map view and night mode ---------------------------------------------
+    MAP_PHASES = ("await_roll", "steer", "choose")
+
+    def _map_rect(self) -> QRectF:
+        return QRectF(W - 150, 108, 136, 46)
+
+    def _night_rect(self) -> QRectF:
+        return QRectF(W - 150, 160, 136, 46)
+
+    def _toggle_map(self) -> None:
+        if self.game is None or (not self.map_view and self.phase not in self.MAP_PHASES):
+            return
+        self.map_view = not self.map_view
+        sound.play("whoosh")
+
+    def _toggle_night(self) -> None:
+        self.night = not self.night
+        sound.play("flip")
+        if self.city is not None:
+            self.city.set_night(self.night)
 
     def _celebrate(self, idx: int | None = None) -> None:
         self.cheer_at[self.game.current if idx is None else idx] = self.t
@@ -1098,6 +1293,12 @@ class PirateOpoly(PirateIsland):
 
     # -- input ------------------------------------------------------------------
     def click(self, x: float, y: float) -> None:
+        if self.game is not None and self._map_rect().contains(x, y) and (self.map_view or self.phase in self.MAP_PHASES):
+            self._toggle_map()
+            return
+        if self._night_rect().contains(x, y):
+            self._toggle_night()
+            return
         if self.phase == "setup":
             for i, r in enumerate(self._setup_rects()):
                 if r.contains(x, y):
@@ -1124,9 +1325,12 @@ class PirateOpoly(PirateIsland):
             p.fillRect(QRectF(-2000, -2000, 5000, 5000), g)
             text(p, "The 3D city can't start on this computer - playing the simple version.", W / 2, 660, 14,
                  "#6b5ca5", bold=False, max_w=900)
+        if self.map_view and self.game is not None:
+            self._draw_map_overlay(p)
         if self.game is not None:
             self._draw_panels(p)
         self._draw_fps(p)
+        self._draw_view_buttons(p)
         self._draw_banner(p)
         if self.phase == "flyover":
             self._draw_round_title(p)
@@ -1147,6 +1351,57 @@ class PirateOpoly(PirateIsland):
             self._draw_prize_card(p)
         elif self.phase == "game_intro":
             self._draw_game_card(p)
+
+    def _draw_view_buttons(self, p: QPainter) -> None:
+        can_map = self.game is not None and (self.map_view or self.phase in self.MAP_PHASES)
+        for r, label, on, enabled in ((self._map_rect(), "Close map" if self.map_view else "Map", self.map_view, can_map),
+                                      (self._night_rect(), "Day" if self.night else "Night", self.night, True)):
+            if not enabled:
+                continue
+            rounded(p, r.translated(0, 4), 18, QColor(0, 0, 0, 50))
+            rounded(p, r, 18, "#ffd60a" if on else QColor(255, 255, 255, 230), INK, 2.5)
+            if label.endswith("map") or label == "Map":
+                q = QRectF(r.left() + 12, r.top() + 11, 26, 24)
+                rounded(p, q, 4, "#fff3d6", INK, 2)
+                p.setPen(QPen(QColor("#a0522d"), 2, Qt.DashLine))
+                p.drawLine(QPointF(q.left() + 4, q.bottom() - 5), QPointF(q.right() - 6, q.top() + 6))
+                star(p, q.right() - 6, q.top() + 6, 5, "#e63946", None, 0)
+            elif self.night:
+                circle(p, r.left() + 25, r.center().y(), 10, "#ffd43b", INK, 2)
+            else:
+                circle(p, r.left() + 25, r.center().y(), 10, "#3a3550", INK, 2)
+                circle(p, r.left() + 30, r.center().y() - 4, 8, QColor(255, 255, 255, 230) if not on else "#ffd60a")
+            text(p, label, r.left() + 82, r.center().y(), 16, INK, max_w=86)
+
+    def _draw_map_overlay(self, p: QPainter) -> None:
+        g = self.game
+        # name tags over every pawn
+        for i, pl in enumerate(g.players):
+            x, y, z = self._pawn_m(i)
+            sx, sy = self._screen(x, y + 9.0, z)
+            label = pl.name
+            w = max(90.0, len(label) * 11.0 + 30)
+            r = QRectF(sx - w / 2, sy - 40, w, 30)
+            rounded(p, r, 15, QColor(255, 255, 255, 235), pl.color, 3)
+            text(p, label, sx, sy - 25, 15, INK, max_w=w - 12)
+        # this game's word practice so far
+        words = g.words_by_need()[::-1]
+        words.sort(key=lambda w: -g.word_seen.get(w, 0))
+        rows = words[:12]
+        box = QRectF(W - 262, 222, 248, 54 + 30 * len(rows))
+        rounded(p, box, 20, QColor(255, 255, 255, 235), INK, 3)
+        text(p, "Words practised", box.center().x(), box.top() + 24, 18, "#1f6fb8")
+        top = max(1, max(g.word_seen.values(), default=1))
+        for k, w in enumerate(rows):
+            y = box.top() + 56 + k * 30
+            seen, right = g.word_seen.get(w, 0), g.word_right.get(w, 0)
+            text(p, w, box.left() + 16, y, 15, INK if seen else "#9a94b0", align="left", max_w=92)
+            bar = QRectF(box.left() + 112, y - 9, 96, 18)
+            rounded(p, bar, 9, "#eceaf4")
+            if seen:
+                rounded(p, QRectF(bar.left(), bar.top(), max(18.0, bar.width() * seen / top), bar.height()), 9, "#2ec97a")
+            text(p, str(right), box.right() - 18, y, 15, "#2ec97a" if right else "#9a94b0")
+        text(p, "Tap Close map (or press M) to go back", SCREEN_CENTRE[0], 655, 15, "#ffffff", INK, 4)
 
     def _draw_fps(self, p: QPainter) -> None:
         """Frames per second, top right under the round counter (20+ is fine for this game)."""
@@ -1190,13 +1445,20 @@ class PirateOpoly(PirateIsland):
             bp.scale(self.TEX_SCALE, self.TEX_SCALE)
             self._draw_plaza(bp)
             for sq in self.squares:
-                self._draw_square(bp, sq)
+                if sq.index < N_SQUARES:
+                    self._draw_square(bp, sq)
+                else:
+                    self._draw_shortcut_square(bp, sq)
             bp.setPen(QPen(INK, 5))
             bp.setBrush(Qt.NoBrush)
             bp.drawRect(QRectF(0, 0, self.geo.tex, self.geo.tex))
             bp.end()
             self._board_img = img
         return self._board_img
+
+    def _tex(self, x: float, z: float) -> QPointF:
+        """World metres -> board picture coordinates."""
+        return QPointF(x / M * 100 + self.geo.tex / 2, z / M * 100 + self.geo.tex / 2)
 
     def _draw_plaza(self, p: QPainter) -> None:
         tex = self.geo.tex
@@ -1205,11 +1467,12 @@ class PirateOpoly(PirateIsland):
         tile = TILE_DEPTH * unit
         ring = QRectF(tile, tile, tex - 2 * tile, tex - 2 * tile)
         p.fillRect(ring, QColor("#cfc6b4"))  # the pavement the plots stand on
-        # one plot behind every square
-        for sq in self.squares:
+        # one plot behind every square (not the corners or chests, where the rows turn, nor the
+        # mini-game squares, where the shortcuts lead into town)
+        for sq in self.squares[:N_SQUARES]:
             side, pos = divmod(sq.index, self.geo.side - 1)
-            if pos == 0 or sq.kind == "chest":
-                continue  # the next side's row of plots turns the corner here
+            if pos == 0 or sq.kind in ("chest", "game"):
+                continue
             r = self.geo.square_rect(sq.index)
             ox, oz = outward(side)
             cx, cy = r.center().x() - ox * (tile / 2 + plot / 2), r.center().y() - oz * (tile / 2 + plot / 2)
@@ -1223,24 +1486,73 @@ class PirateOpoly(PirateIsland):
                 p.drawRoundedRect(pr.adjusted(6, 6, -6, -6), 8, 8)
         # the town square in the middle
         half = PLAZA_HALF_M * unit
-        plaza = QRectF(tex / 2 - half, tex / 2 - half, 2 * half, 2 * half)
+        c = tex / 2
+        plaza = QRectF(c - half, c - half, 2 * half, 2 * half)
         p.fillRect(plaza, QColor("#efe6d4"))
         p.setPen(QPen(QColor("#d8ccb4"), 1.5))
-        n = 14
+        n = 18
         for k in range(1, n):
             p.drawLine(QPointF(plaza.left() + k * plaza.width() / n, plaza.top()), QPointF(plaza.left() + k * plaza.width() / n, plaza.bottom()))
             p.drawLine(QPointF(plaza.left(), plaza.top() + k * plaza.height() / n), QPointF(plaza.right(), plaza.top() + k * plaza.height() / n))
-        c = tex / 2
+        # flower beds and lawns in the four corners of the square
+        for qx, qz in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
+            q = self._tex(qx * 9.0, qz * 9.0)
+            p.setPen(QPen(QColor("#5aa85a"), 3))
+            p.setBrush(QColor("#a5d99f"))
+            p.drawRoundedRect(QRectF(q.x() - 85, q.y() - 85, 170, 170), 30, 30)
+            for k in range(10):
+                a = k * 2 * math.pi / 10
+                circle(p, q.x() + math.cos(a) * 70, q.y() + math.sin(a) * 70, 7, ("#ff6b6b", "#ffd43b", "#ff8cc6", "#b388ff")[k % 4], INK, 1.2)
+        # the cobbled shortcut streets: one north-south, one east-west
+        reach = (BOARD_HALF_M - TILE_DEPTH) * unit + 6
+        width = 7.0 * unit
+        for rect in (QRectF(c - width / 2, c - reach, width, 2 * reach), QRectF(c - reach, c - width / 2, 2 * reach, width)):
+            p.setPen(QPen(QColor("#9c8e74"), 3))
+            p.setBrush(QColor("#c9b892"))
+            p.drawRect(rect)
+        p.setPen(QPen(QColor(150, 130, 100, 120), 1.5))
+        for k in range(-60, 61):
+            d = k * 6.0
+            p.drawLine(QPointF(c - width / 2, c + d), QPointF(c + width / 2, c + d))
+            p.drawLine(QPointF(c + d, c - width / 2), QPointF(c + d, c + width / 2))
+        f = self._tex(*FOUNTAIN_POS)
         p.setPen(QPen(QColor("#c9b994"), 3))
         p.setBrush(QColor("#ddd0b5"))
-        p.drawEllipse(QPointF(c, c), 90, 90)
-        p.setPen(QPen(QColor("#a0522d"), 4, Qt.DashLine, Qt.RoundCap))
-        p.setBrush(Qt.NoBrush)
-        p.drawEllipse(QPointF(c, c), 112, 112)
-        for k in range(8):
-            a = k * math.pi / 4
-            circle(p, c + math.cos(a) * 150, c + math.sin(a) * 150, 8, ("#ff6b6b", "#ffd43b", "#ff8cc6")[k % 3], INK, 1.5)
-        self._draw_title(p, c, plaza.bottom() - 26)
+        p.drawEllipse(f, 80, 80)
+        self._draw_title(p, c, plaza.bottom() - 30)
+
+    def _draw_shortcut_square(self, p: QPainter, sq: Square) -> None:
+        x, z, dx, dz, _ox, _oz = self._sq_frame(sq.index)
+        q = self._tex(x, z)
+        p.save()
+        p.translate(q)
+        size = 92.0
+        local = QRectF(-size / 2, -size / 2, size, size)
+        fills = {"star": "#fff3b0", "chest": "#ffe9c7", "fountain": "#c9f2ff", "map": "#f4dcae"}
+        rounded(p, local, 12, fills[sq.kind], INK, 3)
+        if sq.kind == "star":
+            star(p, 0, -8, 28, "#ffcc33", INK, 3)
+            self._label(p, f"STAR +{STAR_GOLD}", 0, 32, 15, "#c2410c")
+        elif sq.kind == "fountain":
+            for k in range(5):
+                a = -math.pi / 2 + (k - 2) * 0.45
+                circle(p, math.cos(a) * 20, -6 + math.sin(a) * 20, 6, "#4cc3f0", INK, 1.5)
+            circle(p, 0, 4, 14, "#8fd3ff", INK, 2)
+            self._label(p, "MAGIC DICE", 0, 32, 14, "#1f6fb8")
+        elif sq.kind == "chest":
+            self._icon_chest(p, QRectF(-46, -40, 92, 92))
+        else:
+            self._icon_map(p, QRectF(-46, -50, 92, 100))
+        # arrows on the ground showing the way(s) out
+        for nxt in next_squares(sq.index):
+            nx, nz = SHORTCUT_XZ.get(nxt) or square_xz(self.geo, nxt)
+            ax, az = nx - x, nz - z
+            n = math.hypot(ax, az) or 1.0
+            ax, az = ax / n, az / n
+            tip = QPointF(ax * 58, az * 58)
+            poly(p, [tip, QPointF(ax * 44 - az * 10, az * 44 + ax * 10), QPointF(ax * 44 + az * 10, az * 44 - ax * 10)],
+                 "#ff7a1a", INK, 1.5)
+        p.restore()
 
     def _draw_square(self, p: QPainter, sq: Square) -> None:
         r = self.geo.square_rect(sq.index)
@@ -1329,8 +1641,8 @@ class PirateOpoly(PirateIsland):
             self._show_map()
         elif sq.kind == "game":
             self._show_game_intro()
-        elif sq.kind == "chest":
-            self._show_chest()
+        elif sq.kind in ("chest", "star", "fountain"):
+            self._show_chest(sq.kind)
         elif sq.kind == "bay":
             amount = g.collect_pot()
             self.cheer_t = self.t
@@ -1375,6 +1687,7 @@ class PirateOpoly(PirateIsland):
         sq = self.word_square
         pl = g.player
         res = g.answer_word(ok)
+        g.note_word(sq.word, ok)
         self.buttons = []
         sx, sy = self._square_screen(sq.index)
         if ok:
@@ -1455,6 +1768,8 @@ class PirateOpoly(PirateIsland):
         from_pos = pl.pos
         self.buttons = []
         res = g.resolve_card(card, ok)
+        if card.kind == "challenge":
+            g.note_word(_word, ok)
         here = self._square_screen(from_pos)
         if card.kind == "home":
             self._fly_coins(self._square_screen(SET_SAIL), self._panel_pos(g.current), res["gold"], delay=0.8)
@@ -1494,8 +1809,10 @@ class PirateOpoly(PirateIsland):
         self._after(1.3)
 
     # chests and prizes
-    def _show_chest(self) -> None:
-        self.word = self.rng.choice(self.game.words)
+    def _show_chest(self, kind: str = "chest") -> None:
+        """A chest, a star square or the wishing fountain: read the (least practised) word for a reward."""
+        self.read_kind = kind
+        self.word = self.game.pick_word()
         self.phase = "chest"
         self.phase_t = 0.0
         sound.play("flip")
@@ -1506,6 +1823,32 @@ class PirateOpoly(PirateIsland):
             return
         self.buttons = []
         g = self.game
+        g.note_word(self.word, ok)
+        kind = getattr(self, "read_kind", "chest")
+        if kind == "star":
+            gold = g.star(ok)
+            if gold:
+                self._celebrate()
+                sound.play("star")
+                here = self._square_screen(g.player.pos)
+                self.burst(here[0], here[1], ["#ffd43b", "#ffffff", "#ff9f1c"], 40, shape="star", size=10)
+                self._fly_coins(here, self._panel_pos(g.current), gold)
+                self._say(f"Star square! +{gold} gold for reading '{self.word}'", "#c2410c")
+                self._after(1.4)
+            else:
+                sound.play("click")
+                self._say("Nearly! That one will come round again.", "#6b5ca5")
+                self._after(1.0)
+            return
+        if kind == "fountain":
+            die = g.fountain(ok)
+            if die is None:
+                sound.play("click")
+                self._say("The fountain sparkles... try again next time!", "#6b5ca5")
+                self._after(1.0)
+            else:
+                self._show_prize("YOUR WISH CAME TRUE!", die=die)
+            return
         if ok:
             g.player.words_read += 1
         prize = g.open_chest(ok)
@@ -1539,7 +1882,7 @@ class PirateOpoly(PirateIsland):
 
     # the brig
     def _show_brig(self) -> None:
-        self.word = self.rng.choice(self.game.words)
+        self.word = self.game.pick_word()
         self.phase = "brig"
         self.phase_t = 0.0
         self.highlight = BRIG
@@ -1551,6 +1894,7 @@ class PirateOpoly(PirateIsland):
             return
         self.buttons = []
         g = self.game
+        g.note_word(self.word, ok)
         if ok:
             g.player.words_read += 1
         if g.escape_brig(ok):
@@ -1606,7 +1950,7 @@ class PirateOpoly(PirateIsland):
         if self.phase != "game_intro":
             return
         self.buttons = []
-        self.mini = make_quick_game(self.mini_key, self.words, self.rng, self._mini_finished, parent=self)
+        self.mini = make_quick_game(self.mini_key, self.game.words_by_need(), self.rng, self._mini_finished, parent=self)
         self.mini.setGeometry(self.rect())
         self._hide_city(True)
         self.mini.show()
@@ -1660,17 +2004,20 @@ class PirateOpoly(PirateIsland):
 
     def _finish_game(self) -> None:
         g = self.game
-        p1 = g.players[0]
         worth = [g.net_worth(i) for i in range(len(g.players))]
+        covered, n = g.words_practised(), len(g.words)
+        reads = sum(g.word_seen.values())
+        practice = (f"All {n} words practised - {reads} reads!" if covered == n
+                    else f"{covered} of {n} words practised - {reads} reads")
         if len(g.players) == 1:
-            lines = [f"{worth[0]} gold of treasure!", f"{p1.words_read} words read, {len(g.owned(0))} squares owned"]
+            lines = [f"{worth[0]} gold of treasure! {len(g.owned(0))} squares owned", practice]
         else:
             win = g.winners()
             if len(win) == 1:
                 lines = [f"{g.players[win[0]].name} is the richest pirate: {worth[win[0]]} gold!"]
             else:
                 lines = ["It's a tie: " + " & ".join(g.players[i].name for i in win) + "!"]
-            lines.append(f"{p1.name}: {worth[0]} gold, {p1.words_read} words read")
+            lines.append(practice)
         self.phase = "over"
         self.buttons = []
         self.finish(worth[0], lines)
@@ -1705,6 +2052,18 @@ class PirateOpoly(PirateIsland):
 
     def key(self, k: int) -> None:
         ph = self.phase
+        if k == Qt.Key_M:
+            self._toggle_map()
+            return
+        if k == Qt.Key_L:
+            self._toggle_night()
+            return
+        if ph == "choose":
+            if k in (Qt.Key_1, Qt.Key_Left):
+                self._choose_path(0)
+            elif k in (Qt.Key_2, Qt.Key_Right):
+                self._choose_path(1)
+            return
         if ph == "setup" and Qt.Key_1 <= k <= Qt.Key_4:
             self._setup(k - Qt.Key_1 + 1)
         elif ph == "await_roll":
@@ -1736,6 +2095,8 @@ class PirateOpoly(PirateIsland):
     # -- per-frame update ---------------------------------------------------
     def tick(self, dt: float) -> None:
         self.phase_t += dt
+        if self.map_view and self.phase not in self.MAP_PHASES:
+            self.map_view = False
         g = self.game
         if g is not None:
             for i, pl in enumerate(g.players):
@@ -1747,10 +2108,20 @@ class PirateOpoly(PirateIsland):
             self._tick_dice()
         elif ph == "moving":
             m = self.moving
+            if m["to"] is None:  # starting a hop: which square next? (at a fork, the player chooses)
+                if m["dir"] > 0:
+                    options = g.next_squares()
+                    if len(options) > 1:
+                        self._ask_path(options)
+                        return
+                    m["to"] = options[0]
+                else:
+                    m["to"] = g.prev_square()
             m["t"] += dt
             if m["t"] >= m["hop_t"]:
                 m["t"] = 0.0
-                earned = g.step(m["dir"])
+                earned = g.step_to(m["to"], forward=m["dir"] > 0)
+                m["to"] = None
                 self._hop_sound(m)
                 if earned:
                     self._gold_fx(SET_SAIL, earned)
@@ -2002,10 +2373,16 @@ class PirateOpoly(PirateIsland):
 
     def _draw_chest_card(self, p: QPainter) -> None:
         p.save()
-        r = self._card_frame(p, "TREASURE CHEST!", "#b45309")
-        text(p, "Read it to open the chest:", 0, -48, 21, INK, max_w=r.width() - 40)
-        text(p, self.word, 0, 22, 66, "#b45309", max_w=r.width() - 60)
-        text(p, "Magic dice, shells or gold inside!", 0, r.bottom() - 32, 17, "#6b5ca5")
+        kind = getattr(self, "read_kind", "chest")
+        title, col, ask, hint = {
+            "chest": ("TREASURE CHEST!", "#b45309", "Read it to open the chest:", "Magic dice, shells or gold inside!"),
+            "star": ("STAR SQUARE!", "#e0a100", f"Read it for {STAR_GOLD} gold:", "Shortcut squares pay out for reading!"),
+            "fountain": ("WISHING FOUNTAIN", "#1f6fb8", "Read it for a magic die:", "Make a wish and read it out loud!"),
+        }[kind]
+        r = self._card_frame(p, title, col)
+        text(p, ask, 0, -48, 21, INK, max_w=r.width() - 40)
+        text(p, self.word, 0, 22, 66, col, max_w=r.width() - 60)
+        text(p, hint, 0, r.bottom() - 32, 17, "#6b5ca5", max_w=r.width() - 30)
         p.restore()
 
     def _draw_brig_card(self, p: QPainter) -> None:

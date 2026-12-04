@@ -7,6 +7,7 @@ from precision_worksheets.arcade.pirate_opoly import (
     BRIG,
     DICE,
     KRAKEN,
+    N_ALL,
     N_SQUARES,
     POT_AFTER,
     POT_START,
@@ -20,6 +21,8 @@ from precision_worksheets.arcade.pirate_opoly import (
     OpolyGame,
     build_board,
     face_for,
+    next_squares,
+    prev_square,
 )
 
 try:
@@ -38,12 +41,38 @@ WORDS = ["the", "said", "because", "jump", "house"]
 class TestBoard(unittest.TestCase):
     def test_layout(self):
         squares = build_board(WORDS, random.Random(1))
-        self.assertEqual(len(squares), N_SQUARES)
+        self.assertEqual(len(squares), N_ALL)
+        self.assertEqual([s.index for s in squares], list(range(N_ALL)))
         kinds = [s.kind for s in squares]
         self.assertEqual([kinds[i] for i in (SET_SAIL, BRIG, BAY, KRAKEN)], ["start", "brig", "bay", "kraken"])
+        ring = kinds[:N_SQUARES]
         for kind in ("map", "game", "chest"):
-            self.assertEqual(kinds.count(kind), 4)
-        self.assertEqual(kinds.count("word"), 16)
+            self.assertEqual(ring.count(kind), 4)
+        self.assertEqual(ring.count("word"), 16)
+        self.assertEqual(kinds[N_SQUARES:].count("star"), 4)
+        self.assertEqual(kinds.count("fountain"), 1)
+
+    def test_shortcuts(self):
+        self.assertEqual(next_squares(4), [5, 32])
+        self.assertEqual(next_squares(12), [13, 37])
+        self.assertEqual(next_squares(34), [35, 39])
+        self.assertEqual(next_squares(31), [0])
+
+        def walk(start, choices):
+            pos, path = start, []
+            choices = list(choices)
+            while True:
+                options = next_squares(pos)
+                pos = options[choices.pop(0)] if len(options) > 1 else options[0]
+                path.append(pos)
+                if pos < N_SQUARES and pos != start:
+                    return path
+
+        self.assertEqual(walk(4, [1, 0]), [32, 33, 34, 35, 36, 20])
+        self.assertEqual(walk(4, [1, 1]), [32, 33, 34, 39, 40, 28])
+        self.assertEqual(walk(12, [1, 0]), [37, 38, 34, 35, 36, 20])
+        for sq in range(N_SQUARES, N_ALL):  # every shortcut square can be walked back out of
+            self.assertIn(sq, next_squares(prev_square(sq)))
 
     def test_colour_pairs_show_different_words(self):
         squares = build_board(WORDS, random.Random(2))
@@ -190,6 +219,35 @@ class TestRules(unittest.TestCase):
         self.assertIn(res["die"], DICE)
         self.assertIsNone(self.g.mini_reward(1)["die"])
 
+    def test_every_word_gets_practised_before_any_repeats(self):
+        words = ["a", "b", "c", "d", "e", "f", "g"]
+        g = OpolyGame(words, 1, rng=random.Random(9))
+        picked = []
+        for _ in range(len(words)):
+            w = g.pick_word()
+            picked.append(w)
+            g.note_word(w, True)
+        self.assertEqual(sorted(picked), sorted(words))
+        g.note_word("a", True)
+        self.assertNotEqual(g.pick_word(), "a")
+        self.assertEqual(g.words_practised(), len(words))
+        self.assertEqual(g.words_by_need()[-1], "a")
+
+    def test_cards_use_the_least_practised_word(self):
+        g = OpolyGame(["cat", "dog"], 1, rng=random.Random(2))
+        g.note_word("cat", True)
+        self.assertEqual(g.draw_card()[1], "dog")
+
+    def test_star_and_fountain(self):
+        g = self.g
+        gold = g.player.gold
+        self.assertEqual(g.star(True), 2)
+        self.assertEqual(g.star(False), 0)
+        self.assertEqual(g.player.gold, gold + 2)
+        die = g.fountain(True)
+        self.assertIn(die, DICE)
+        self.assertIsNone(g.fountain(False))
+
     def test_rounds_and_winner_by_net_worth(self):
         self.assertEqual(self.g.total_turns, 20)
         sq = self.word_square(6)
@@ -253,6 +311,8 @@ class TestPirateOpolyCanvas(unittest.TestCase):
                 g.key(Qt.Key_Space)
             elif g.phase == "steer":
                 g.key(Qt.Key_3)
+            elif g.phase == "choose":
+                g.key(Qt.Key_2 if len(seen) % 2 else Qt.Key_1)
             elif g.phase in ("word", "chest", "brig"):
                 g.key(answer)
             elif g.phase == "map":
@@ -275,7 +335,8 @@ class TestPirateOpolyCanvas(unittest.TestCase):
         self.assertEqual(score, g.game.net_worth(0))
         self.assertEqual(g.game.turns_taken, g.game.total_turns)
         self.assertTrue(any(s.owner is not None for s in g.game.squares))
-        self.assertTrue(any("Lola" in line for line in lines))
+        self.assertTrue(any("practised" in line for line in lines))
+        self.assertIn("choose", seen)
         self.assertIn("flyover", seen)
 
     def test_not_yet_every_time_buys_nothing(self):
@@ -306,6 +367,61 @@ class TestPirateOpolyCanvas(unittest.TestCase):
         self.assertIsNone(g.mini)
         self.assertEqual(g.phase, "prize")
         self.assertGreater(g.game.player.gold, gold)
+
+    def test_taking_the_shortcut_to_the_fountain(self):
+        g = self.make()
+        g.key(Qt.Key_1)
+        g.game.player.pos = 4
+        g.game.roll = lambda kind="normal", steer=None: [3]
+        g.key(Qt.Key_Space)
+        for _ in range(400):
+            if g.phase == "choose":
+                break
+            g.advance(0.05)
+        self.assertEqual(g.phase, "choose")
+        self.assertEqual(g.path_options, [5, 32])
+        g.key(Qt.Key_2)
+        for _ in range(400):
+            if g.phase == "chest":
+                break
+            g.advance(0.05)
+        self.assertEqual(g.game.player.pos, 34)
+        self.assertEqual(g.read_kind, "fountain")
+        g.key(Qt.Key_Right)
+        self.assertEqual(g.phase, "prize")
+        self.assertEqual(sum(g.game.word_seen.values()), 1)
+
+    def test_map_and_night_buttons(self):
+        g = self.make()
+        g.key(Qt.Key_1)
+        for _ in range(200):
+            if g.phase == "await_roll":
+                break
+            g.advance(0.05)
+        g.key(Qt.Key_M)
+        self.assertTrue(g.map_view)
+        self.assertFalse(g.grab().isNull())
+        g.key(Qt.Key_Space)  # rolling closes the map
+        g.advance(0.05)
+        self.assertFalse(g.map_view)
+        g.key(Qt.Key_L)
+        self.assertTrue(g.night)
+
+    def test_quick_games_never_run_over_45_seconds(self):
+        from precision_worksheets.arcade.pirate_opoly import QUICK_INTRO, make_quick_game, quick_game_keys
+
+        for key in quick_game_keys():
+            done = []
+            mini = make_quick_game(key, WORDS + ["caterpillar"], random.Random(1), lambda *a: done.append(a))
+            mini._timer.stop()
+            t = 0.0
+            while not done and t < 120:
+                mini.advance(0.05)  # nobody touches it: the time limit has to end it
+                t += 0.05
+            self.assertTrue(done, key)
+            self.assertLessEqual(t, 45.0 - 2.0, key)
+            self.assertLessEqual(mini.quick_seconds + QUICK_INTRO, 40.0, key)
+            mini.deleteLater()
 
     def test_every_quick_game_starts(self):
         from precision_worksheets.arcade.pirate_opoly import make_quick_game, quick_game_keys
