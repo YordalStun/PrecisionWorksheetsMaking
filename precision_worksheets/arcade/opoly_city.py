@@ -13,7 +13,6 @@ position written into the QML is multiplied by 100.
 from __future__ import annotations
 
 import math
-import re
 import os
 import random
 import tempfile
@@ -935,24 +934,9 @@ class CityBuilder:
         return len(self.routes) - 1
 
     def build(self) -> str:
-        exp = os.environ.get("OPOLY_EXP", "")
         parts = [self._ground(), self._board(), self._plots(), self._roads(), self._city(), self._harbour(),
                  self._plaza(), self._traffic(), self._people(), self._sky(), self._details(), self._game_objects()]
-        if "nodetails" in exp:
-            parts[10] = ""
-        if "nopeople" in exp:
-            parts[8] = ""
-        exp = os.environ.get("OPOLY_EXP", "")
         qml_head = QML_HEAD
-        if "nopoint" in exp:
-            qml_head = qml_head.replace("        PointLight {", "        Node {").replace("            quadraticFade: 0.4\n            castsShadow: false", "")
-            qml_head = qml_head.replace('            color: root.night ? "#ffd9a0" : "#fff6e8"\n            brightness: root.night ? 6 : 1.4\n', "")
-        if "nosky" in exp:
-            qml_head = qml_head.replace("backgroundMode: SceneEnvironment.SkyBoxCubeMap", "backgroundMode: SceneEnvironment.Color")
-        if "noemis" in exp:
-            qml_head = re.sub(r"emissiveMap: Texture \{[^}]*\}", "", qml_head)
-        if "nocrowd" in exp:
-            qml_head = qml_head.replace("    onTimeChanged: crowdUpdate(false)", "")
         head = (qml_head.replace("@@WINDOWS@@", self.windows_url).replace("@@DICE@@", self.dice_url)
                 .replace("@@SIGNS@@", self.sign_url)
                 .replace("@@ROUTES@@", repr(self.routes)).replace("@@DIEFACES@@", repr(self.die_faces))
@@ -1408,8 +1392,7 @@ class CityBuilder:
             for _ in range(4):
                 puffs.append(((cx + rng.uniform(-14, 14), cy + rng.uniform(-3, 4), cz + rng.uniform(-8, 8)),
                               (rng.uniform(18, 32), rng.uniform(8, 13), rng.uniform(14, 22)), "#ffffff", None))
-        if "noclouds" not in os.environ.get("OPOLY_EXP", ""):
-            out.append('Node { eulerRotation.y: root.time * 0.6; visible: !root.night\n' + _instances("#Sphere", puffs, "castsShadows: false", 1.0)
+        out.append('Node { eulerRotation.y: root.time * 0.6; visible: !root.night\n' + _instances("#Sphere", puffs, "castsShadows: false", 1.0)
                    + "}\n")
         # little boats sailing across the harbour
         for k, (z, lap, col) in enumerate(((QUAY_Z - 30, 70.0, "#ff5d5d"), (QUAY_Z - 48, 95.0, "#3a86ff"), (QUAY_Z - 20, 55.0, "#ffbe0b"))):
