@@ -13,6 +13,7 @@ position written into the QML is multiplied by 100.
 from __future__ import annotations
 
 import math
+import re
 import os
 import random
 import tempfile
@@ -866,7 +867,19 @@ class CityBuilder:
     def build(self) -> str:
         parts = [self._ground(), self._board(), self._plots(), self._roads(), self._city(), self._harbour(),
                  self._plaza(), self._traffic(), self._people(), self._sky(), self._details(), self._game_objects()]
-        head = (QML_HEAD.replace("@@WINDOWS@@", self.windows_url).replace("@@DICE@@", self.dice_url)
+        exp = os.environ.get("OPOLY_EXP", "")
+        qml_head = QML_HEAD
+        if "noibl" in exp:
+            qml_head = qml_head.replace("backgroundMode: SceneEnvironment.SkyBox", "backgroundMode: SceneEnvironment.Color")
+            qml_head = qml_head.replace('lightProbe: Texture { source: root.night ? "@@SKYNIGHT@@" : "@@SKYDAY@@" }', "")
+        if "nopoint" in exp:
+            qml_head = qml_head.replace("        PointLight {", "        Node {").replace("            quadraticFade: 0.4\n            castsShadow: false", "")
+            qml_head = qml_head.replace('            color: root.night ? "#ffd9a0" : "#fff6e8"\n            brightness: root.night ? 6 : 1.4\n', "")
+        if "noemis" in exp:
+            qml_head = re.sub(r"emissiveMap: Texture \{[^}]*\}", "", qml_head)
+        if "nocrowd" in exp:
+            qml_head = qml_head.replace("    onTimeChanged: {", "    function unusedUpdate() {")
+        head = (qml_head.replace("@@WINDOWS@@", self.windows_url).replace("@@DICE@@", self.dice_url)
                 .replace("@@SIGNS@@", self.sign_url)
                 .replace("@@ROUTES@@", repr(self.routes)).replace("@@DIEFACES@@", repr(self.die_faces))
                 .replace("@@WALKERS@@", repr(self.walkers)).replace("@@FANS@@", repr(self.fans))
