@@ -128,6 +128,35 @@ def _texture_dir() -> str:
     return folder
 
 
+def _tidy_old_games(max_age_s: float = 3600.0) -> None:
+    """Each game writes its own board picture and scene file; remove ones from earlier games."""
+    import time
+
+    folder = _texture_dir()
+    now = time.time()
+    for name in os.listdir(folder):
+        if name.startswith(("board_", "signs_", "city_")):
+            path = os.path.join(folder, name)
+            try:
+                if now - os.path.getmtime(path) > max_age_s:
+                    os.remove(path)
+            except OSError:
+                pass  # in use, or already gone
+
+
+TEXTURE_VERSION = 2  # bump when a fixed texture's look changes, so old cached copies are redrawn
+
+
+def _cached(make, name: str) -> str:
+    """A texture that's the same every game: drawn once, then reused from the temp folder."""
+    stem, ext = os.path.splitext(name)
+    versioned = f"{stem}_v{TEXTURE_VERSION}{ext}"
+    path = os.path.join(_texture_dir(), versioned)
+    if os.path.exists(path) and os.path.getsize(path) > 0:
+        return QUrl.fromLocalFile(path).toString()
+    return _save(make(), versioned)
+
+
 def _save(img: QImage, name: str) -> str:
     path = os.path.join(_texture_dir(), name)
     if name.endswith(".jpg"):
@@ -1420,12 +1449,13 @@ class CityView(QQuickWidget if HAVE_QUICK else object):
         self.setFocusPolicy(Qt.NoFocus)
         self.setClearColor(QColor("#a9dcff"))
         signs = [(sq.word, group_colors[sq.group]) for sq in squares if sq.kind == "word"]
+        _tidy_old_games()
         stamp = random.randint(0, 10 ** 9)
         builder = CityBuilder(geo, squares, _save(board_image, f"board_{stamp}.jpg"), _save(signs_texture(signs), f"signs_{stamp}.jpg"),
-                              _save(windows_texture(), "windows.png"), _save(dice_texture(die_kinds), "dice.png"), die_faces)
-        builder.urls = {"@@LITWINDOWS@@": _save(lit_windows_texture(), "windows_lit.png"),
-                        "@@SKYDAY@@": _save(sky_texture(False), "sky_day.jpg"),
-                        "@@SKYNIGHT@@": _save(sky_texture(True), "sky_night.jpg")}
+                              _cached(windows_texture, "windows.png"), _save(dice_texture(die_kinds), "dice.png"), die_faces)
+        builder.urls = {"@@LITWINDOWS@@": _cached(lit_windows_texture, "windows_lit.png"),
+                        "@@SKYDAY@@": _cached(lambda: sky_texture(False), "sky_day.jpg"),
+                        "@@SKYNIGHT@@": _cached(lambda: sky_texture(True), "sky_night.jpg")}
         self.builder = builder
         qml_path = os.path.join(_texture_dir(), f"city_{stamp}.qml")
         with open(qml_path, "w", encoding="utf-8") as f:

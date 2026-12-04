@@ -1379,6 +1379,7 @@ class PirateOpoly(PirateIsland):
         for i, pl in enumerate(g.players):
             x, y, z = self._pawn_m(i)
             sx, sy = self._screen(x, y + 9.0, z)
+            sy -= 34 * sum(1 for o in g.players[:i] if o.pos == pl.pos)  # stack the tags of pawns sharing a square
             label = pl.name
             w = max(90.0, len(label) * 11.0 + 30)
             r = QRectF(sx - w / 2, sy - 40, w, 30)
