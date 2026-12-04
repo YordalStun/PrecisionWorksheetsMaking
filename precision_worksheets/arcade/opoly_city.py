@@ -308,7 +308,7 @@ Item {
     property real cheer: 0
     property real erupt: 0
     property real sunYaw: -38
-    property vector3d focus: Qt.vector3d(0, 0, 0)
+    property vector3d focusPos: Qt.vector3d(0, 0, 0)
     property var routes: @@ROUTES@@
     property var dieFaces: @@DIEFACES@@
     // the crowds and the traffic are drawn as instances (a handful of draw calls for everyone);
@@ -767,7 +767,7 @@ Item {
         }
         DirectionalLight { eulerRotation: Qt.vector3d(-30, root.sunYaw + 165, 0); brightness: root.night ? 0.1 : 0.25 }
         PointLight {
-            position: root.focus.plus(Qt.vector3d(0, root.night ? 700 : 900, 0))
+            position: root.focusPos.plus(Qt.vector3d(0, root.night ? 700 : 900, 0))
             color: root.night ? "#ffd9a0" : "#fff6e8"
             brightness: root.night ? 6 : 1.4
             quadraticFade: 0.4
@@ -1535,7 +1535,7 @@ class CityView(QQuickWidget if HAVE_QUICK else object):
 
     def set_focus(self, pos, eye, target) -> None:
         """The light that follows the play, and the sun turning to shine the way the camera looks."""
-        self.root.setProperty("focus", QVector3D(pos[0] * 100, pos[1] * 100, pos[2] * 100))
+        self.root.setProperty("focusPos", QVector3D(pos[0] * 100, pos[1] * 100, pos[2] * 100))
         yaw = math.degrees(math.atan2(-(target[0] - eye[0]), -(target[2] - eye[2])))
         self.root.setProperty("sunYaw", yaw + 35.0)
 
