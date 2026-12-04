@@ -375,7 +375,7 @@ import Opoly 1.0
 Item {
     id: root
     property real time: 0
-    NumberAnimation on time { from: 0; to: 100000; duration: 100000000; loops: Animation.Infinite }
+    NumberAnimation on time { objectName: "clock"; from: 0; to: 100000; duration: 100000000; loops: Animation.Infinite }
     property bool lowQuality: false
     property bool night: false
     property bool beacons: false
