@@ -140,9 +140,20 @@ list, and in the Excel export.
   magic shells, open treasure chests, play quick 25-second versions of the
   arcade games on the GAME squares for gold and dice, dodge the Kraken
   (straight to the brig - read a word to escape) and scoop the pot at
-  Treasure Bay. Richest pirate wins (about 10 minutes). It needs the
-  computer's graphics card; on a slow machine it turns shadows off by
-  itself to stay smooth.
+  Treasure Bay. Richest pirate wins (about 10 minutes).
+  Like Mario Party, two forks lead off the board onto shortcuts through the
+  town square: star squares (read a word for 2 gold), chests, maps and a
+  wishing fountain (read a word for a magic die) - pick a way with the
+  arrows. Cards, chests and the new squares always use the word practised
+  least so far, mini-games use the least practised words first, and the end
+  screen says how many of the child's words came up. Every mini-game is
+  capped at about 40 seconds. **Map** (or M) shows the whole board from
+  above with every player marked and a words-practised chart; **Night** (or
+  L) switches to night time with lit windows, street lamps and headlights.
+  The sun follows the camera and a soft light follows the player whose
+  turn it is. It needs the computer's graphics card; on a slow machine it
+  turns shadows off by itself to stay smooth (an FPS counter shows how it's
+  doing).
 - **Pirate Island** *(3D)* - a Monopoly-style board game for 1-4
   players on a 3D island in the sea. Roll the tumbling die and hop your
   pirate pawn round the island; land on a word and read it out loud (a
@@ -171,7 +182,8 @@ The games are drawn with QPainter (Pirate-opoly's city with Qt Quick 3D) in `pre
 (`engine.py` = shared game loop and effects, `games.py` = the games,
 `pirate_island.py` = the 3D board game and its small perspective camera,
 `pirate_opoly.py` = Pirate-opoly's rules and screens, `opoly_city.py` = its
-3D city, drawn on the graphics card with Qt Quick 3D,
+3D city, drawn on the graphics card with Qt Quick 3D, `opoly_shapes.py` = low-detail
+shapes for its crowds,
 `arcade.py` = hub and window, `sound.py` = sound effects) and scale to fill
 whatever size the window is. Scores from before the arcade redesign still
 count (the original five games kept their keys).
