@@ -371,6 +371,7 @@ def look_quat(eye, target) -> QQuaternion:
 QML_HEAD = r"""
 import QtQuick
 import QtQuick3D
+import Opoly 1.0
 
 Item {
     id: root
@@ -884,10 +885,14 @@ def _instances(src: str, entries, extra: str = "", rough: float = 0.8) -> str:
     """One draw call for many copies (position (m), scale, colour)."""
     if not entries:
         return ""
+    if src in ("#Sphere", "#Cylinder"):  # many copies of a small thing: the low-detail shapes are plenty
+        shape = f"geometry: {'LowSphere' if src == '#Sphere' else 'LowCylinder'} {{}}"
+    else:
+        shape = f'source: "{src}"'
     rows = ",\n".join(f'InstanceListEntry {{ position: {v3(*pos)}; scale: {sc(*size)}; color: "{col}"'
                       + (f"; eulerRotation: {sc(*rot)}" if rot else "") + " }"
                       for pos, size, col, rot in entries)
-    return (f'Model {{ source: "{src}"; {extra}\n instancing: InstanceList {{ instances: [\n{rows}\n] }}\n'
+    return (f'Model {{ {shape}\n {extra}\n instancing: InstanceList {{ instances: [\n{rows}\n] }}\n'
             f' materials: PrincipledMaterial {{ baseColor: "white"; roughness: {rough} }} }}\n')
 
 
@@ -895,7 +900,12 @@ def _instanced_parts(entries: list[str], source: str, rough: str, extra: str, ma
     """One model drawn many times (one draw call): entries are InstanceListEntry texts."""
     if not entries:
         return ""
-    return (f'Model {{ source: {source}; {extra}\n instancing: InstanceList {{ instances: [\n' + ",\n".join(entries)
+    src = source.strip('"')
+    if src in ("#Sphere", "#Cylinder"):  # many copies of a small thing: the low-detail shapes are plenty
+        shape = f"geometry: {'LowSphere' if src == '#Sphere' else 'LowCylinder'} {{}}"
+    else:
+        shape = f'source: "{src}"'
+    return (f'Model {{ {shape}\n {extra}\n instancing: InstanceList {{ instances: [\n' + ",\n".join(entries)
             + f'\n] }}\n materials: PrincipledMaterial {{ baseColor: "white"; roughness: {rough}; {material} }} }}\n')
 
 
@@ -1525,6 +1535,9 @@ class CityView(QQuickWidget if HAVE_QUICK else object):
                  group_colors: list[str], parent=None):
         super().__init__(parent)
         self.ok = False
+        from . import opoly_shapes
+
+        opoly_shapes.register()
         self.setResizeMode(QQuickWidget.SizeRootObjectToView)
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.setFocusPolicy(Qt.NoFocus)
