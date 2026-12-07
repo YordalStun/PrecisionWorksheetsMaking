@@ -4,6 +4,7 @@ import random
 import unittest
 
 from precision_worksheets.arcade.pirate_opoly import (
+    CHARACTERS,
     BAY,
     BRIG,
     DICE,
@@ -317,6 +318,28 @@ class TestPirateOpolyCanvas(unittest.TestCase):
         self.assertEqual(g.phase, "setup")
         return g
 
+    def start(self, g, n):
+        """Pick how many are playing, then each picks a pirate on the character screen."""
+        g.key(getattr(Qt, f"Key_{n}"))
+        self.assertEqual(g.phase, "pick")
+        for i in range(n):
+            g.key(getattr(Qt, f"Key_{n - i}"))  # pick them in reverse, so nobody gets the default
+        self.assertEqual([p.character for p in g.game.players], [CHARACTERS[n - 1 - i] for i in range(n)])
+
+    def test_character_select(self):
+        g = self.make()
+        g.key(Qt.Key_2)
+        self.assertEqual(g.phase, "pick")
+        self.assertFalse(g.grab().isNull())
+        g.key(Qt.Key_3)            # Player 1 takes Crabby
+        g.key(Qt.Key_3)            # already taken: nothing happens
+        self.assertEqual(g.phase, "pick")
+        self.assertIsNone(g.game)
+        r = g._pick_rects()[0]
+        g.click(r.center().x(), r.center().y())  # Player 2 clicks the Captain
+        self.assertIsNotNone(g.game)
+        self.assertEqual([p.character for p in g.game.players], ["crab", "captain"])
+
     def play_out(self, g, answer):
         seen = set()
         for _ in range(60000):
@@ -347,7 +370,7 @@ class TestPirateOpolyCanvas(unittest.TestCase):
     def test_two_players_play_to_the_end(self):
         g = self.make()
         g.player_name = "Lola"
-        g.key(Qt.Key_2)
+        self.start(g, 2)
         seen = self.play_out(g, Qt.Key_Right)
         score, lines, _stars = self.finished[0]
         self.assertEqual(score, g.game.net_worth(0))
@@ -359,14 +382,14 @@ class TestPirateOpolyCanvas(unittest.TestCase):
 
     def test_not_yet_every_time_buys_nothing(self):
         g = self.make()
-        g.key(Qt.Key_1)
+        self.start(g, 1)
         self.play_out(g, Qt.Key_Left)
         self.assertFalse(any(s.owner is not None for s in g.game.squares))
         self.assertEqual(g.game.players[0].words_read, 0)
 
     def test_mini_game_pays_out_and_returns_to_the_board(self):
         g = self.make()
-        g.key(Qt.Key_1)
+        self.start(g, 1)
         g.game.player.pos = 3  # the square before the first mini-game
         g._pick_die("normal")
         g.game.roll = lambda kind="normal", steer=None: [1]
@@ -388,7 +411,7 @@ class TestPirateOpolyCanvas(unittest.TestCase):
 
     def test_taking_the_shortcut_to_the_fountain(self):
         g = self.make()
-        g.key(Qt.Key_1)
+        self.start(g, 1)
         g.game.player.pos = 4
         g.game.roll = lambda kind="normal", steer=None: [3]
         g.key(Qt.Key_Space)
@@ -411,7 +434,7 @@ class TestPirateOpolyCanvas(unittest.TestCase):
 
     def test_map_and_night_buttons(self):
         g = self.make()
-        g.key(Qt.Key_1)
+        self.start(g, 1)
         for _ in range(200):
             if g.phase == "await_roll":
                 break
@@ -455,7 +478,7 @@ class TestPirateOpolyCanvas(unittest.TestCase):
     def test_screens_paint(self):
         g = self.make()
         self.assertFalse(g.grab().isNull())
-        g.key(Qt.Key_4)
+        self.start(g, 4)
         for _ in range(400):
             if g.phase == "await_roll":
                 self.assertFalse(g.grab().isNull())

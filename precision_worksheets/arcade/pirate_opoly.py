@@ -202,14 +202,17 @@ class OpolyGame:
     """The rules only - the canvas calls these one step at a time so it can animate each."""
 
     def __init__(self, words: list[str], n_players: int, names: list[str] | None = None,
-                 rng: random.Random | None = None, squares: list[Square] | None = None):
+                 rng: random.Random | None = None, squares: list[Square] | None = None,
+                 characters: list[str] | None = None):
         self.rng = rng or random.Random()
         self.words = [w for w in words if w.strip()] or ["?"]
         self.squares = squares if squares is not None else build_board(self.words, self.rng)
+        characters = list(characters or [])
         n = max(1, min(4, n_players))
         names = list(names or [])
         self.players = [
-            Pirate(names[i] if i < len(names) and names[i] else f"Player {i + 1}", PLAYER_COLORS[i], CHARACTERS[i],
+            Pirate(names[i] if i < len(names) and names[i] else f"Player {i + 1}", PLAYER_COLORS[i],
+                   characters[i] if i < len(characters) and characters[i] in CHARACTERS else CHARACTERS[i],
                    dice={"golden": 1})
             for i in range(n)
         ]
@@ -1352,6 +1355,11 @@ class PirateOpoly(PirateIsland):
                     sound.play("click")
                     self._setup(i + 1)
                     return
+        elif self.phase == "pick":
+            for i, r in enumerate(self._pick_rects()):
+                if r.contains(x, y):
+                    self._pick_character(i)
+                    return
         elif self.phase == "await_roll":
             for kind, r in self._tray_rects():
                 if r.contains(x, y):
@@ -1384,6 +1392,8 @@ class PirateOpoly(PirateIsland):
         self._draw_flights(p)
         if self.phase == "setup" and self.state == "play":
             self._draw_setup(p)
+        elif self.phase == "pick" and self.state == "play":
+            self._draw_pick(p)
         elif self.phase == "await_roll" and self.game is not None:
             self._draw_tray(p)
         elif self.phase == "word":
@@ -1631,10 +1641,37 @@ class PirateOpoly(PirateIsland):
         p.restore()
 
     def _setup(self, n: int) -> None:
+        """How many are playing - then each picks their pirate (the character select screen)."""
         if self.phase != "setup":
             return
-        names = [self.player_name or "Player 1"] + [f"Player {i + 1}" for i in range(1, n)]
-        self.game = OpolyGame(self.words, n, names, self.rng, squares=self.squares)
+        self.pick_n = n
+        self.picks: list[str] = []
+        self.phase = "pick"
+        self.phase_t = 0.0
+        sound.play("click")
+
+    def _pick_names(self) -> list[str]:
+        return [self.player_name or "Player 1"] + [f"Player {i + 1}" for i in range(1, self.pick_n)]
+
+    def _pick_rects(self) -> list[QRectF]:
+        return [QRectF(W / 2 - 300 + i * 152, 250, 136, 214) for i in range(len(CHARACTERS))]
+
+    def _pick_character(self, k: int) -> None:
+        if self.phase != "pick" or not 0 <= k < len(CHARACTERS):
+            return
+        choice = CHARACTERS[k]
+        if choice in self.picks:
+            sound.play("bad")
+            return
+        self.picks.append(choice)
+        sound.play("pop")
+        r = self._pick_rects()[k]
+        self.burst(r.center().x(), r.center().y(), [PLAYER_COLORS[len(self.picks) - 1], "#ffd43b", "#ffffff"], 18, shape="star", size=10)
+        if len(self.picks) < self.pick_n:
+            self.phase_t = 0.0
+            return
+        n = self.pick_n
+        self.game = OpolyGame(self.words, n, self._pick_names(), self.rng, squares=self.squares, characters=self.picks)
         self.coin_shown = [float(START_GOLD)] * n
         sound.play("fanfare")
         self._begin_turn()
@@ -2117,6 +2154,8 @@ class PirateOpoly(PirateIsland):
             return
         if ph == "setup" and Qt.Key_1 <= k <= Qt.Key_4:
             self._setup(k - Qt.Key_1 + 1)
+        elif ph == "pick" and Qt.Key_1 <= k <= Qt.Key_4:
+            self._pick_character(k - Qt.Key_1)
         elif ph == "await_roll":
             if k in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter):
                 self._roll()
@@ -2500,6 +2539,37 @@ class PirateOpoly(PirateIsland):
         text(p, "A quick game with your words - win gold and dice!", 0, r.bottom() - 24, 15, "#6b5ca5",
              max_w=r.width() - 30)
         p.restore()
+
+    def _draw_pick(self, p: QPainter) -> None:
+        """The character select screen: each player in turn picks a pirate."""
+        who = len(self.picks)
+        col = QColor(PLAYER_COLORS[who])
+        p.fillRect(QRectF(-2000, -2000, 5000, 5000), QColor(20, 15, 40, 90))
+        card = QRectF(W / 2 - 330, 150, 660, 380)
+        rounded(p, card, 34, WHITE, INK, 5, shadow=10)
+        name = self._pick_names()[who]
+        text(p, f"{name}, choose your pirate!", W / 2, 204, 30, col, INK, 6, max_w=600)
+        for i, r in enumerate(self._pick_rects()):
+            kind = CHARACTERS[i]
+            taken = kind in self.picks
+            owner = self.picks.index(kind) if taken else who
+            rr = r if taken else r.translated(0, math.sin(self.t * 3 + i) * 4)
+            face = QColor(PLAYER_COLORS[owner])
+            rounded(p, rr, 24, face.lighter(175) if not taken else QColor("#d9d6e2"), INK if not taken else "#9b97ad", 4)
+            p.save()
+            p.translate(rr.center().x(), rr.top() + 160)
+            draw_character(p, kind, 128, face, self.t * (0 if taken else 1) + i, moving=not taken)
+            p.restore()
+            text(p, CHARACTER_NAMES[kind], rr.center().x(), rr.bottom() - 30, 15, INK if not taken else "#7d7891", max_w=rr.width() - 12)
+            if taken:
+                tag = QRectF(rr.left() + 10, rr.top() + 10, rr.width() - 20, 30)
+                rounded(p, tag, 15, face, INK, 2)
+                text(p, self._pick_names()[owner], tag.center().x(), tag.center().y(), 13, WHITE, INK, 3, max_w=tag.width() - 10)
+            else:
+                circle(p, rr.left() + 22, rr.top() + 22, 15, WHITE, INK, 2)
+                text(p, str(i + 1), rr.left() + 22, rr.top() + 22, 15, INK)
+        hint = "Click a pirate, or press 1-4." if who == 0 else f"{who} picked - {self.pick_n - who} to go!"
+        text(p, hint, W / 2, 500, 16, "#6b5ca5", bold=False, max_w=600)
 
     def _draw_setup(self, p: QPainter) -> None:
         p.fillRect(QRectF(-2000, -2000, 5000, 5000), QColor(20, 15, 40, 90))
