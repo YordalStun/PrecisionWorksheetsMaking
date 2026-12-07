@@ -83,6 +83,29 @@ class LowCylinder(QQuick3DGeometry):
         _finish(self, v, i, QVector3D(-50, -50, -50), QVector3D(50, 50, 50))
 
 
+class BakedMesh(QQuick3DGeometry):
+    """A merged mesh (opoly_bake): position, normal, texture coordinate and colour per point."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+
+    def set_mesh(self, verts: np.ndarray, index: np.ndarray) -> None:
+        A = QQuick3DGeometry.Attribute
+        self.clear()
+        self.setVertexData(QByteArray(np.ascontiguousarray(verts, dtype=np.float32).tobytes()))
+        self.setIndexData(QByteArray(np.ascontiguousarray(index, dtype=np.uint32).tobytes()))
+        self.setStride(48)
+        lo, hi = verts[:, :3].min(axis=0), verts[:, :3].max(axis=0)
+        self.setBounds(QVector3D(*map(float, lo)), QVector3D(*map(float, hi)))
+        self.setPrimitiveType(QQuick3DGeometry.PrimitiveType.Triangles)
+        self.addAttribute(A.Semantic.PositionSemantic, 0, A.ComponentType.F32Type)
+        self.addAttribute(A.Semantic.NormalSemantic, 12, A.ComponentType.F32Type)
+        self.addAttribute(A.Semantic.TexCoord0Semantic, 24, A.ComponentType.F32Type)
+        self.addAttribute(A.Semantic.ColorSemantic, 32, A.ComponentType.F32Type)
+        self.addAttribute(A.Semantic.IndexSemantic, 0, A.ComponentType.U32Type)
+        self.update()
+
+
 class PackedInstances(QQuick3DInstancing):
     """Many copies of one model from a ready-made table (one row of 20 floats per copy: the
     3 x 4 transform, the colour and spare data). Python fills it - no QML object per copy, which
@@ -150,4 +173,5 @@ def register() -> None:
     qmlRegisterType(LowSphere, "Opoly", 1, 0, "LowSphere")
     qmlRegisterType(LowCylinder, "Opoly", 1, 0, "LowCylinder")
     qmlRegisterType(PackedInstances, "Opoly", 1, 0, "PackedInstances")
+    qmlRegisterType(BakedMesh, "Opoly", 1, 0, "BakedMesh")
     _registered = True

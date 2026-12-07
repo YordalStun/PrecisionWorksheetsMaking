@@ -24,6 +24,7 @@ from PySide6.QtGui import QColor, QImage, QMatrix3x3, QPainter, QPen, QQuaternio
 try:  # Qt Quick is optional - without it Pirate-opoly says so and the rest of the arcade still works
     from PySide6.QtQuickWidgets import QQuickWidget
 
+    from .opoly_bake import bake_scene, shape_arrays
     from .opoly_shapes import instance_table, linear_rgba
 
     HAVE_QUICK = True
@@ -450,20 +451,7 @@ Item {
         property real grow: 1
         onLevelChanged: { lot.grow = 0.05; growAnim.restart() }
         NumberAnimation { id: growAnim; target: lot; property: "grow"; from: 0.05; to: 1; duration: 900; easing.type: Easing.OutBack }
-        // for sale: a little garden with a sign
-        Node {
-            visible: lot.level === 0
-            Prim { source: "#Cube"; y: 8; scale: Qt.vector3d(5.6, 0.16, 5.6); col: "#8fd18a"; castsShadows: false }
-            Prim { source: "#Cylinder"; x: -140; y: 160; z: 200; scale: Qt.vector3d(0.12, 3.2, 0.12); col: "#5a3d2a" }
-            Prim { source: "#Cylinder"; x: 140; y: 160; z: 200; scale: Qt.vector3d(0.12, 3.2, 0.12); col: "#5a3d2a" }
-            Repeater3D { model: 2
-                Model { source: "#Rectangle"; y: 260; z: index ? 196 : 204; eulerRotation.y: index ? 180 : 0; scale: Qt.vector3d(3.4, 1.7, 1); castsShadows: false
-                    materials: PrincipledMaterial { roughness: 0.6; baseColorMap: Texture { source: "@@SIGNS@@"; scaleU: 0.25; scaleV: 0.2; positionU: 0; positionV: 0 } } } }
-            Repeater3D { model: 2
-                Node { x: index ? 150 : -150; z: -150
-                    Prim { source: "#Cylinder"; y: 120; scale: Qt.vector3d(0.35, 2.4, 0.35); col: "#7a4a22" }
-                    Prim { source: "#Sphere"; y: 320; scale: Qt.vector3d(2.4, 2.6, 2.4); col: index ? "#3fbf5f" : "#2fa64f" } } }
-        }
+        // (for sale, a little garden with a sign: drawn for all the plots together, see FOR_SALE)
         // a house
         Node {
             visible: lot.level === 1; scale: Qt.vector3d(lot.grow, lot.grow, lot.grow)
@@ -813,6 +801,9 @@ def _model(src: str, pos, size, col, extra: str = "") -> str:
     return (f'Prim {{ source: "{src}"; position: {v3(x, y, z)}; scale: {sc(*size)}; col: "{col}"{"; " + extra if extra else ""} }}\n')
 
 
+MID_SHAPES = {"midSphere": "#Sphere", "midCylinder": "#Cylinder", "midCone": "#Cone"}
+
+
 class _Packs:
     """The instance tables of the scene being built: each Model drawn with PackedInstances gets a
     name here, and CityView hands it its table once the scene has loaded."""
@@ -881,6 +872,7 @@ class CityBuilder:
         self.spec: dict[str, list] = {"w": [], "f": [], "c": []}  # per instance entry: [pose, kind, x, y, z, side]
         self.spec_look: dict[str, list] = {"w": [], "f": [], "c": []}  # per instance entry: (scale, colour, model name)
         self.tables: dict[str, np.ndarray | None] = {}
+        self.lot_poses: dict[int, tuple[float, float, float, float]] = {}
         self.buildings: list[tuple[float, float, float, float, float]] = []
 
     def route(self, pts) -> int:
@@ -898,7 +890,34 @@ class CityBuilder:
         for key, url in self.urls.items():
             head = head.replace(key, url)
         self.tables = _Packs.tables
-        return head + "".join(parts) + QML_TAIL
+        body, self.bakes = bake_scene("".join(parts).replace("@@SIGNS@@", self.sign_url), linear_rgba,
+                                      lambda c: QColor(c).darker(135).name())
+        qml = (head + body + "".join(self._baked_model(k, key) for k, key in enumerate(self.bakes))
+               + "".join(f'BakedMesh {{ id: {name}; objectName: "{name}" }}\n' for name in MID_SHAPES) + QML_TAIL)
+        # Qt's own sphere, cylinder and cone are very finely made; these look the same at this size
+        for name, shape in MID_SHAPES.items():
+            qml = qml.replace(f'source: "{shape}"', f"geometry: {name}")
+        return qml
+
+    def _baked_model(self, k: int, key: tuple) -> str:
+        """The QML for one merged mesh of still scenery (see opoly_bake)."""
+        if key == ("windows",):  # the buildings: window texture, lit windows at night
+            shadows, mat = "true", (
+                'roughness: 0.85\n'
+                ' baseColorMap: Texture { source: "@@WINDOWS@@"; tilingModeHorizontal: Texture.Repeat; tilingModeVertical: Texture.Repeat }\n'
+                ' emissiveMap: Texture { source: "@@LITWINDOWS@@"; tilingModeHorizontal: Texture.Repeat; tilingModeVertical: Texture.Repeat }\n'
+                ' emissiveFactor: root.night ? Qt.vector3d(1.0, 0.85, 0.55) : Qt.vector3d(0, 0, 0)')
+        elif key == ("roofs",):
+            shadows, mat = "false", "roughness: 0.9"
+        else:
+            _plain, rough, glow, casts = key
+            shadows = "!root.lowQuality" if casts else "false"
+            mat = f"roughness: {rough}; emissiveFactor: Qt.vector3d({glow}, {glow}, {glow * 0.6:.3f})"
+        mat = (mat.replace("@@WINDOWS@@", self.windows_url)
+               .replace("@@LITWINDOWS@@", self.urls.get("@@LITWINDOWS@@", "")))
+        return (f'Model {{ geometry: BakedMesh {{ objectName: "bake{k}" }}\n castsShadows: {shadows}\n'
+                f' materials: PrincipledMaterial {{ baseColor: "white"; vertexColorsEnabled: true; cullMode: Material.NoCulling\n'
+                f' {mat} }} }}\n')
 
     # -- pieces ---------------------------------------------------------------
     def _ground(self) -> str:
@@ -1414,6 +1433,14 @@ class CityBuilder:
             ox, oz = self.outward(i // (self.geo.side - 1))
             yaw = math.degrees(math.atan2(ox, oz))
             out.append(f'Lot {{ objectName: "lot{i}"; position: {v3(x, BOARD_TOP, z)}; eulerRotation.y: {yaw:.0f} }}\n')
+            self.lot_poses[i] = (x * 100, BOARD_TOP * 100, z * 100, float(f"{yaw:.0f}"))
+        looks = {"forsale_grass": ("castsShadows: false", ""), "forsale_posts": ("castsShadows: !root.lowQuality", ""),
+                 "forsale_trunks": ("castsShadows: !root.lowQuality", ""), "forsale_crowns": ("castsShadows: !root.lowQuality", ""),
+                 "forsale_sign": ("castsShadows: false", 'baseColorMap: Texture { source: "@@SIGNS@@"; scaleU: 0.25; scaleV: 0.2; '
+                                                          'positionU: 0; positionV: 0 }')}
+        for part, shape, *_rest in dict((p[0], p) for p in FOR_SALE).values():
+            extra, mat = looks[part]
+            out.append(_moving_instances(shape, part, "0.6" if part == "forsale_sign" else "0.7", extra, mat))
         # corner squares: bars round the brig, a flag at SET SAIL, a chest at Treasure Bay
         bx, bz = self.square_xz(8)
         e = TILE_DEPTH / 2 - 0.3
@@ -1461,6 +1488,39 @@ class CityBuilder:
 
     def lot_xz(self, i: int) -> tuple[float, float]:
         return lot_xz(self.geo, i)
+
+
+# The garden on every plot that's still for sale (in the plot's own space, cm): one batch per part
+# for all the plots together, refilled when one is bought. (part, shape, local position, scale, yaw, colour)
+FOR_SALE = (
+    [("forsale_grass", "#Cube", (0, 8, 0), (5.6, 0.16, 5.6), 0, "#8fd18a")]
+    + [("forsale_posts", "#Cylinder", (sx, 160, 200), (0.12, 3.2, 0.12), 0, "#5a3d2a") for sx in (-140, 140)]
+    + [("forsale_sign", "#Rectangle", (0, 260, 204), (3.4, 1.7, 1), 0, "#ffffff"),
+       ("forsale_sign", "#Rectangle", (0, 260, 196), (3.4, 1.7, 1), 180, "#ffffff")]
+    + [("forsale_trunks", "#Cylinder", (sx, 120, -150), (0.35, 2.4, 0.35), 0, "#7a4a22") for sx in (-150, 150)]
+    + [("forsale_crowns", "#Sphere", (sx, 320, -150), (2.4, 2.6, 2.4), 0, c) for sx, c in ((-150, "#2fa64f"), (150, "#3fbf5f"))]
+)
+
+
+def for_sale_tables(lots: dict[int, tuple[float, float, float, float]], unsold: set[int]) -> dict[str, np.ndarray]:
+    """Instance tables for the for-sale gardens of the plots in `unsold` (plot -> (x, y, z cm, yaw deg))."""
+    rows: dict[str, list] = {}
+    for i in sorted(unsold):
+        if i not in lots:
+            continue
+        x, y, z, yaw = lots[i]
+        c, s = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+        for part, _shape, (lx, ly, lz), scale, ryaw, col in FOR_SALE:
+            rows.setdefault(part, []).append(((x + c * lx + s * lz, y + ly, z - s * lx + c * lz), scale, (0, yaw + ryaw, 0), col))
+    out = {}
+    for part in dict.fromkeys(p for p, *_ in FOR_SALE):
+        entries = rows.get(part, [])
+        if not entries:
+            out[part] = np.zeros((0, 20), np.float32)
+            continue
+        out[part] = instance_table(np.array([e[0] for e in entries], float), np.array([e[1] for e in entries], float),
+                                   np.array([e[2] for e in entries], float), np.array([linear_rgba(e[3]) for e in entries], float))
+    return out
 
 
 class CrowdAnimator:
@@ -1612,6 +1672,19 @@ class CityView(QQuickWidget if HAVE_QUICK else object):
         for name, table in builder.tables.items():
             if table is not None and self.packs[name] is not None:
                 self.packs[name].set_table(table)
+        from .opoly_shapes import BakedMesh
+
+        for k, batch in enumerate(builder.bakes.values()):
+            mesh = root.findChild(BakedMesh, f"bake{k}")
+            if mesh is not None:
+                mesh.set_mesh(*batch.arrays())
+        for name, shape in MID_SHAPES.items():
+            mesh = root.findChild(BakedMesh, name)
+            if mesh is not None:
+                mesh.set_mesh(*shape_arrays(shape))
+        self.lot_poses = builder.lot_poses
+        self._unsold = set(self.lot_poses)
+        self._fill_for_sale()
         self.crowd = CrowdAnimator(builder)
         self._animate()
         root.timeChanged.connect(self._animate)
@@ -1621,6 +1694,8 @@ class CityView(QQuickWidget if HAVE_QUICK else object):
         self.quickWindow().afterFrameEnd.connect(self._count_frame)  # (a QQuickWidget never "swaps")
         self.fps = 0.0
         self._slow_seconds = 0
+        self.quality = 0
+        self.render_scale = 1.0
 
     def _animate(self) -> None:
         r = self.root
@@ -1658,10 +1733,18 @@ class CityView(QQuickWidget if HAVE_QUICK else object):
             o.setProperty("rotation", mat_to_quat(rot))
         o.setProperty("kind", kind)
 
+    def _fill_for_sale(self) -> None:
+        for part, table in for_sale_tables(self.lot_poses, self._unsold).items():
+            if self.packs.get(part) is not None:
+                self.packs[part].set_table(table)
+
     def set_lot(self, i: int, level: int, color: str) -> None:
         o = self.lots.get(i)
         if o is None:
             return
+        if (level == 0) != (i in self._unsold):
+            (self._unsold.add if level == 0 else self._unsold.discard)(i)
+            self._fill_for_sale()
         if o.property("col") != QColor(color):
             o.setProperty("col", QColor(color))
         if o.property("level") != level:
@@ -1734,9 +1817,43 @@ class CityView(QQuickWidget if HAVE_QUICK else object):
             self.fps = self._frames * 1000.0 / ms
             self._frames = 0
             self._fps_clock.restart()
-            if self.fps < 22 and self.isVisible():
+            if self.fps < 27 and self.isVisible():
                 self._slow_seconds += 1
-                if self._slow_seconds >= 3 and not self.root.property("lowQuality"):
-                    self.root.setProperty("lowQuality", True)  # no shadows / anti-aliasing
+                if self._slow_seconds >= 3:
+                    self._slow_seconds = 0
+                    self.step_down()
             else:
                 self._slow_seconds = 0
+
+    # Each step makes the city cheaper to draw; the game steps down while it's under ~27 fps.
+    QUALITY_STEPS = ((False, 1.0), (True, 1.0), (True, 0.8), (True, 0.65))
+
+    def step_down(self) -> bool:
+        if self.quality + 1 >= len(self.QUALITY_STEPS):
+            return False
+        self.set_quality(self.quality + 1)
+        return True
+
+    def set_quality(self, step: int) -> None:
+        """0 = everything; 1 = no shadows or anti-aliasing; 2, 3 = the 3D drawn at 80% / 65% size and scaled up."""
+        self.quality = max(0, min(len(self.QUALITY_STEPS) - 1, step))
+        low, scale = self.QUALITY_STEPS[self.quality]
+        self.root.setProperty("lowQuality", low)
+        self.render_scale = scale
+        self._apply_render_scale()
+
+    def _apply_render_scale(self) -> None:
+        view = getattr(self, "view", None)
+        if view is None:
+            return
+        if self.render_scale >= 0.99:
+            w = h = 0  # the full size of the widget
+        else:
+            k = self.render_scale * self.devicePixelRatioF()
+            w, h = max(64, int(self.width() * k)), max(64, int(self.height() * k))
+        view.setProperty("explicitTextureWidth", w)
+        view.setProperty("explicitTextureHeight", h)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._apply_render_scale()

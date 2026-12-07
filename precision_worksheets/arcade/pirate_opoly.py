@@ -85,6 +85,11 @@ CHARACTERS = ("captain", "parrot", "crab", "monkey")
 CHARACTER_NAMES = {"captain": "Captain", "parrot": "Polly Parrot", "crab": "Crabby", "monkey": "Cheeky Monkey"}
 MINI_REWARD = {0: 1, 1: 2, 2: 4, 3: 6}
 STAR_GOLD = 2
+# Building pays off at the end: streets (and what's built on them) count for half again what they
+# cost, the biggest builder gets a bonus, and so does every full colour set.
+PROPERTY_GROWTH = 1.5
+BUILDER_BONUS = 10
+SET_BONUS = 5
 
 # Shortcuts through the middle of the city, Mario Party style. From the mini-game squares on the
 # south (4) and west (12) sides a pawn can turn off into town; they meet at the fountain in the town
@@ -252,8 +257,32 @@ class OpolyGame:
     def owned(self, i: int) -> list[Square]:
         return [s for s in self.squares if s.owner == i]
 
+    def property_value(self, sq: Square) -> int:
+        """What a street is worth at the end: half again what was paid for it and its buildings."""
+        return math.ceil((self.price(sq) + self.upgrade_cost(sq) * (sq.level - 1)) * PROPERTY_GROWTH)
+
+    def buildings(self, i: int) -> int:
+        """Houses count 1, hotels 2, castles 3."""
+        return sum(s.level for s in self.owned(i))
+
+    def full_sets(self, i: int) -> int:
+        groups = {s.group for s in self.owned(i) if s.group >= 0}
+        return sum(1 for grp in groups if self.has_set(i, grp))
+
+    def bonuses(self, i: int) -> list[tuple[str, int]]:
+        """End-of-game bonuses: the top builder (ties all get it) and every full colour set."""
+        out = []
+        built = [self.buildings(k) for k in range(len(self.players))]
+        if built[i] > 0 and built[i] == max(built):
+            out.append(("Top builder", BUILDER_BONUS))
+        sets = self.full_sets(i)
+        if sets:
+            out.append((f"{sets} full colour set{'s' if sets > 1 else ''}", SET_BONUS * sets))
+        return out
+
     def net_worth(self, i: int) -> int:
-        return self.players[i].gold + sum(self.price(s) + self.upgrade_cost(s) * (s.level - 1) for s in self.owned(i))
+        return (self.players[i].gold + sum(self.property_value(s) for s in self.owned(i))
+                + sum(v for _label, v in self.bonuses(i)))
 
     def winners(self) -> list[int]:
         worth = [self.net_worth(i) for i in range(len(self.players))]
@@ -839,7 +868,7 @@ class PirateOpoly(PirateIsland):
     title = "Pirate-opoly"
     instructions = ("Read a word to BUY its square - then build a house, a hotel, a castle!\n"
                     "Land on another pirate's square? Pay rent - read the word to pay half.\n"
-                    "Collect magic dice, play mini-games... the richest pirate wins!")
+                    "Build lots - streets with houses are worth extra at the end. The richest pirate wins!")
     star_thresholds = (25, 40, 55)
     geo = GEO
     TEX_SCALE = 3.0
@@ -1425,15 +1454,15 @@ class PirateOpoly(PirateIsland):
     def _draw_fps(self, p: QPainter) -> None:
         """Frames per second, top right under the round counter (20+ is fine for this game)."""
         if self.city is not None:
-            fps = self.city.fps
-            low = bool(self.city.root.property("lowQuality"))
+            fps, step = self.city.fps, self.city.quality
         else:
-            fps, low = self._fps, False
+            fps, step = self._fps, 0
         if fps <= 0:
             return
         col = "#2ec97a" if fps >= 28 else "#ffb703" if fps >= 18 else "#ff5d73"
-        label = f"{fps:.0f} FPS" + ("  (fast mode)" if low else "")
-        w = 120 if not low else 210
+        # how far it has stepped down to keep up: fast = no shadows, then fast+ = drawn smaller
+        label = f"{fps:.0f} FPS" + ("", "  fast", "  fast+", "  fast++")[step]
+        w = 120 if not step else 160
         r = QRectF(W - 14 - w, 70, w, 30)
         rounded(p, r, 15, QColor(255, 255, 255, 215), INK, 2)
         circle(p, r.left() + 16, r.center().y(), 6, col, INK, 1.5)
@@ -2029,13 +2058,16 @@ class PirateOpoly(PirateIsland):
         practice = (f"All {n} words practised - {reads} reads!" if covered == n
                     else f"{covered} of {n} words practised - {reads} reads")
         if len(g.players) == 1:
-            lines = [f"{worth[0]} gold of treasure! {len(g.owned(0))} squares owned", practice]
+            lines = [f"{worth[0]} gold of treasure! {len(g.owned(0))} squares owned, {g.buildings(0)} buildings", practice]
         else:
             win = g.winners()
             if len(win) == 1:
                 lines = [f"{g.players[win[0]].name} is the richest pirate: {worth[win[0]]} gold!"]
             else:
                 lines = ["It's a tie: " + " & ".join(g.players[i].name for i in win) + "!"]
+            awards = [f"{label} +{value}: {g.players[i].name}" for i in range(len(g.players)) for label, value in g.bonuses(i)]
+            if awards:
+                lines.append("Bonuses - " + ", ".join(awards[:3]))
             lines.append(practice)
         self.phase = "over"
         self.buttons = []

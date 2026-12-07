@@ -1,4 +1,5 @@
 import os
+import math
 import random
 import unittest
 
@@ -252,8 +253,24 @@ class TestRules(unittest.TestCase):
         self.assertEqual(self.g.total_turns, 20)
         sq = self.word_square(6)
         sq.owner, sq.level = 1, 1
-        self.assertEqual(self.g.net_worth(1), START_GOLD + PRICES[3])
+        # streets count for half again what they cost, plus the top builder's bonus
+        self.assertEqual(self.g.net_worth(1), START_GOLD + math.ceil(self.g.price(sq) * 1.5) + 10)
         self.assertEqual(self.g.winners(), [1])
+
+    def test_lots_of_houses_can_beat_more_gold(self):
+        g = self.g
+        for grp in (0, 1):
+            for k in (0, 1):
+                sq = self.word_square(grp, k)
+                sq.owner, sq.level = 0, 3
+        g.players[0].gold = 0
+        g.players[1].gold = 40  # player 1 kept their gold; player 0 spent as much on castles
+        spent = sum(g.price(s) + g.upgrade_cost(s) * 2 for s in g.owned(0))
+        self.assertLessEqual(spent, 40)
+        self.assertEqual(g.winners(), [0])
+        labels = [label for label, _v in g.bonuses(0)]
+        self.assertIn("Top builder", labels)
+        self.assertTrue(any("full colour set" in label for label in labels))
 
 
 class TestCityLayout(unittest.TestCase):
@@ -264,9 +281,10 @@ class TestCityLayout(unittest.TestCase):
         from precision_worksheets.arcade.pirate_opoly import GEO
 
         squares = build_board(WORDS, random.Random(1))
-        qml = CityBuilder(GEO, squares, "b", "s", "w", "d", [[1, 2, 3, 4, 5, 6]] * 5).build()
-        boxes = [(float(m[1]) / 100, float(m[2]) / 100, float(m[3]), float(m[4])) for m in re.finditer(
-            r"Building \{ position: Qt.vector3d\(([-\d.]+), [-\d.]+, ([-\d.]+)\); w: ([\d.]+); d: ([\d.]+)", qml)]
+        builder = CityBuilder(GEO, squares, "b", "s", "w", "d", [[1, 2, 3, 4, 5, 6]] * 5)
+        qml = builder.build()
+        self.assertNotIn("InstanceListEntry { position: root.", qml)  # crowds come from Python now
+        boxes = [(x, z, w, d) for x, z, w, d, _h in builder.buildings]
         boxes += [(*lot_xz(GEO, sq.index), 5.6, 5.6) for sq in squares if sq.kind == "word"]
         self.assertGreater(len(boxes), 60)
         for i, a in enumerate(boxes):
