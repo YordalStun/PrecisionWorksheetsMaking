@@ -10,6 +10,7 @@ back until it's solid.
 from __future__ import annotations
 
 import random
+from difflib import SequenceMatcher
 from dataclasses import dataclass
 
 MASTERY_STREAK = 3
@@ -40,19 +41,62 @@ def apply_result(state: WordState, correct: bool) -> WordState:
     return WordState(state.word, status, streak, times_seen, times_correct)
 
 
-def pick_practice_words(learning_words_in_tier_order: list[WordState], num_words: int = 3) -> list[str]:
+NEW_WORD_WINDOW = 15
+
+
+def look_alike(a: str, b: str) -> bool:
+    """Words a beginning reader easily mixes up: the same start ("the"/"they"), or mostly the
+    same letters ("said"/"sad", "went"/"want", "cat"/"hat")."""
+    a, b = a.lower(), b.lower()
+    if a == b:
+        return True
+    if len(a) >= 2 and len(b) >= 2 and a[:2] == b[:2]:
+        return True
+    return SequenceMatcher(None, a, b).ratio() >= 0.67
+
+
+def spread_out(candidates: list[str], num_words: int, chosen: list[str] | None = None) -> list[str]:
+    """Take up to `num_words` from `candidates` (in order), skipping look-alikes of words already
+    picked - topped up with the skipped ones if there aren't enough different-looking words."""
+    chosen = list(chosen or [])
+    picks: list[str] = []
+    for word in candidates:
+        if len(picks) >= num_words:
+            break
+        if not any(look_alike(word, other) for other in chosen + picks):
+            picks.append(word)
+    for word in candidates:
+        if len(picks) >= num_words:
+            break
+        if word not in picks:
+            picks.append(word)
+    return picks
+
+
+def pick_practice_words(learning_words_in_tier_order: list[WordState], num_words: int = 3,
+                        seed: int | str = 0) -> list[str]:
     """Pick the words to practise this week, most in-need first.
 
     Words already being worked on (tried at least once, not yet mastered -
     this is where a struggling word keeps reappearing) come before words
-    that haven't been introduced yet. Fresh words are introduced in the
-    tier's own canonical order, so "the next word" always means the next
-    one in the published list, not a random pick.
+    that haven't been introduced yet. New words come from near the front of
+    the tier's list (the next NEW_WORD_WINDOW of them), but in a random
+    order and skipping look-alikes, so a week never gets a run of
+    neighbouring, similar words ("the, they, then"). `seed` keeps the pick
+    the same each time for the same child and the same progress.
     """
-    in_progress = [w for w in learning_words_in_tier_order if w.times_seen > 0]
-    fresh = [w for w in learning_words_in_tier_order if w.times_seen == 0]
-    ordered = in_progress + fresh
-    return [w.word for w in ordered[:num_words]]
+    in_progress = [w.word for w in learning_words_in_tier_order if w.times_seen > 0][:num_words]
+    fresh = [w.word for w in learning_words_in_tier_order if w.times_seen == 0][:NEW_WORD_WINDOW]
+    random.Random(f"{seed}|{','.join(fresh)}").shuffle(fresh)
+    return in_progress + spread_out(fresh, num_words - len(in_progress), chosen=in_progress)
+
+
+def shuffle_practice_words(learning_words: list[str], rng: random.Random, num_words: int = 3) -> list[str]:
+    """A fresh random set of practice words from every word the child doesn't know yet,
+    avoiding look-alikes (the "Shuffle unknown words" button)."""
+    pool = list(learning_words)
+    rng.shuffle(pool)
+    return spread_out(pool, num_words)
 
 
 def pick_known_words(known_words: list[str], rng: random.Random, num_words: int = 2) -> list[str]:

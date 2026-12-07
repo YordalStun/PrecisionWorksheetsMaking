@@ -50,11 +50,14 @@ class TestWordSelection(TestDbBase):
         self.assertEqual(len(words), 5)
         self.assertEqual(len(set(words)), 5)
 
-    def test_practice_words_are_next_in_tier_order_when_nothing_in_progress(self):
+    def test_practice_words_are_new_words_from_near_the_front_when_nothing_in_progress(self):
+        from precision_worksheets.tracking import NEW_WORD_WINDOW
+
         child_id = db.add_child(self.conn, "Alex", "Year 1", "first100", set())
         words = db.choose_session_words(self.conn, child_id, rng=random.Random(1))
-        practice = [w for w in words if w in FIRST_100[:3]]
-        self.assertEqual(set(practice), set(FIRST_100[:3]))
+        self.assertEqual(len([w for w in words if w in FIRST_100[:NEW_WORD_WINDOW]]), 3)
+        # stays the same for this child until their progress changes
+        self.assertEqual(db.choose_session_words(self.conn, child_id, rng=random.Random(2))[:3], words[:3])
 
     def test_known_words_from_earlier_tiers_are_available_for_the_known_slot(self):
         child_id = db.add_child(self.conn, "Alex", "Year 1", "next200", set())
@@ -205,6 +208,21 @@ class TestWeekWords(TestDbBase):
         self.assertEqual(db.week_words(self.conn, child_id), chosen)
         db.record_session(self.conn, child_id, "01/01/2026", [(chosen[0], False)])
         self.assertEqual(db.week_words(self.conn, child_id), chosen)
+
+    def test_words_saved_by_an_older_version_are_kept(self):
+        child_id = db.add_child(self.conn, "Sam", "Year 1", "first100", set(FIRST_100[:30]))
+        printed = list(FIRST_100[30:33]) + list(FIRST_100[:2])
+        self.conn.execute("UPDATE children SET week_words = ?, week_basis = ? WHERE id = ?",
+                          (",".join(printed), ",".join(sorted(FIRST_100[30:33])), child_id))
+        self.assertEqual(db.week_words(self.conn, child_id), printed)
+        self.assertEqual(db.week_words(self.conn, child_id), printed)
+
+    def test_mastering_a_word_moves_the_week_on(self):
+        child_id = db.add_child(self.conn, "Sam", "Year 1", "first100", set(FIRST_100[:30]))
+        first = db.week_words(self.conn, child_id)
+        for day in ("01/01/2026", "08/01/2026", "15/01/2026"):
+            db.record_session(self.conn, child_id, day, [(first[0], True)])
+        self.assertNotIn(first[0], db.week_words(self.conn, child_id)[:3])
 
     def test_retaking_the_test_picks_fresh_words(self):
         child_id = db.add_child(self.conn, "Sam", "Year 1", "first100", set(FIRST_100[:30]))

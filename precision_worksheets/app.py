@@ -656,8 +656,8 @@ class ChildScreen(QWidget):
         self._refresh_words_label()
 
         explainer = QLabel(
-            "Practice words are picked automatically (struggling words first, then the next\n"
-            "new ones) - only the known words are random, so you can reshuffle those."
+            "Practice words are picked automatically: struggling words first, then new ones in a random\n"
+            "order, never two look-alikes together. Shuffle either set if you'd like different words."
         )
         explainer.setObjectName("MutedLabel")
         words_layout.addWidget(explainer)
@@ -682,11 +682,15 @@ class ChildScreen(QWidget):
         self.practice_spin.valueChanged.connect(self._word_counts_changed)
         self.known_spin.valueChanged.connect(self._word_counts_changed)
 
+        shuffle_unknown_btn = QPushButton("\U0001f500 Shuffle unknown words")
+        shuffle_unknown_btn.setToolTip("Pick a new random set of practice words from every word this child doesn't know yet.")
+        shuffle_unknown_btn.clicked.connect(self._shuffle_unknown)
         shuffle_btn = QPushButton("\U0001f500 Shuffle known words")
         shuffle_btn.clicked.connect(self._shuffle_known)
         choose_btn = QPushButton("\U0001f3af Choose words myself...")
         choose_btn.clicked.connect(self._choose_words_manually)
         shuffle_row = QHBoxLayout()
+        shuffle_row.addWidget(shuffle_unknown_btn)
         shuffle_row.addWidget(shuffle_btn)
         shuffle_row.addWidget(choose_btn)
         shuffle_row.addSpacing(24)
@@ -787,6 +791,24 @@ class ChildScreen(QWidget):
         practice, _known = self._split_words()
         n_known = db.word_counts(self._child())[1]
         self.current_words = practice + pick_known_words(known_pool, random.Random(), n_known)
+        db.set_week_words(self.conn, self.child_id, self.current_words)
+        self._refresh_words_label()
+
+    def _shuffle_unknown(self) -> None:
+        from .tracking import shuffle_practice_words
+
+        tier_key = self._child()["current_tier"]
+        learning_pool = [s.word for s in db.learning_words(self.conn, self.child_id, tier_key)]
+        practice, known = self._split_words()
+        n_practice = db.word_counts(self._child())[0]
+        rng = random.Random()
+        new_practice = shuffle_practice_words(learning_pool, rng, n_practice)
+        # avoid handing back the very same set when there's any choice
+        for _ in range(5):
+            if set(new_practice) != set(practice) or len(learning_pool) <= n_practice:
+                break
+            new_practice = shuffle_practice_words(learning_pool, rng, n_practice)
+        self.current_words = new_practice + known
         db.set_week_words(self.conn, self.child_id, self.current_words)
         self._refresh_words_label()
 

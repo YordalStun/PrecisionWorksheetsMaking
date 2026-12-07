@@ -236,7 +236,8 @@ def all_known_words(conn: sqlite3.Connection, child_id: int, tier_key: str) -> l
 
 def choose_session_words(conn: sqlite3.Connection, child_id: int, rng: random.Random | None = None) -> list[str]:
     """The words for this child's next sheet: their practice words (struggling
-    words first, then the next new ones in tier order) + random known words,
+    words first, then new ones from near the front of the tier in a random order, without
+    look-alikes) + random known words,
     in the amounts set for that child (3 + 2 unless changed)."""
     rng = rng or random.Random()
     child = get_child(conn, child_id)
@@ -244,7 +245,7 @@ def choose_session_words(conn: sqlite3.Connection, child_id: int, rng: random.Ra
         raise ValueError(f"No such child: {child_id}")
     tier_key = child["current_tier"]
     n_practice, n_known = word_counts(child)
-    practice = pick_practice_words(learning_words(conn, child_id, tier_key), n_practice)
+    practice = pick_practice_words(learning_words(conn, child_id, tier_key), n_practice, seed=child_id)
     known_pick = pick_known_words(all_known_words(conn, child_id, tier_key), rng, n_known)
     return practice + known_pick
 
@@ -271,8 +272,10 @@ def set_word_counts(conn: sqlite3.Connection, child_id: int, practice: int, know
 
 
 def _practice_basis(conn: sqlite3.Connection, child_id: int, tier_key: str) -> str:
-    n_practice, _n_known = word_counts(get_child(conn, child_id))
-    return ",".join(sorted(pick_practice_words(learning_words(conn, child_id, tier_key), n_practice)))
+    """What the week's words hang on: the words this child has mastered so far. The practice set only
+    moves on when that changes (a word mastered, or a known word slipping back), so a shuffled or
+    hand-picked set stays put while it's being practised."""
+    return "k:" + ",".join(sorted(known_words(conn, child_id, tier_key)))
 
 
 def week_words(conn: sqlite3.Connection, child_id: int, rng: random.Random | None = None) -> list[str]:
@@ -284,6 +287,11 @@ def week_words(conn: sqlite3.Connection, child_id: int, rng: random.Random | Non
     basis = _practice_basis(conn, child_id, child["current_tier"])
     if child["week_words"] and child["week_basis"] == basis:
         return child["week_words"].split(",")
+    if child["week_words"] and child["week_basis"] and not child["week_basis"].startswith("k:"):
+        # saved by an older version: keep this week's words (sheets may be printed already)
+        words = child["week_words"].split(",")
+        set_week_words(conn, child_id, words)
+        return words
     words = choose_session_words(conn, child_id, rng)
     set_week_words(conn, child_id, words)
     return words

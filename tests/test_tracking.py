@@ -55,14 +55,44 @@ class TestPickPracticeWords(unittest.TestCase):
         self.assertEqual(picks[0], "b")
         self.assertEqual(len(picks), 2)
 
-    def test_fresh_words_introduced_in_tier_order(self):
-        words = [
-            WordState("the", STATUS_LEARNING, 0, 0, 0),
-            WordState("and", STATUS_LEARNING, 0, 0, 0),
-            WordState("a", STATUS_LEARNING, 0, 0, 0),
-        ]
-        picks = pick_practice_words(words, num_words=3)
-        self.assertEqual(picks, ["the", "and", "a"])
+    def test_fresh_words_come_from_near_the_front_in_a_steady_random_order(self):
+        from precision_worksheets.data.word_lists import FIRST_100
+        from precision_worksheets.tracking import NEW_WORD_WINDOW
+
+        words = [WordState(w, STATUS_LEARNING, 0, 0, 0) for w in FIRST_100]
+        picks = pick_practice_words(words, num_words=3, seed=1)
+        self.assertEqual(len(set(picks)), 3)
+        self.assertTrue(set(picks) <= set(FIRST_100[:NEW_WORD_WINDOW]))
+        self.assertEqual(pick_practice_words(words, num_words=3, seed=1), picks)  # same child, same progress
+        different = {tuple(pick_practice_words(words, num_words=3, seed=s)) for s in range(10)}
+        self.assertGreater(len(different), 3)
+        self.assertGreater(len({tuple(sorted(p)) for p in different} - {tuple(sorted(FIRST_100[:3]))}), 0)
+
+    def test_look_alikes_are_kept_apart(self):
+        similar = ["the", "they", "then", "them", "there", "said", "sad", "big"]
+        words = [WordState(w, STATUS_LEARNING, 0, 0, 0) for w in similar]
+        for seed in range(20):
+            picks = pick_practice_words(words, num_words=3, seed=seed)
+            self.assertEqual(sum(w.startswith("th") for w in picks), 1, picks)
+            self.assertFalse({"said", "sad"} <= set(picks), picks)
+
+    def test_look_alikes_still_fill_the_set_when_nothing_else_is_left(self):
+        words = [WordState(w, STATUS_LEARNING, 0, 0, 0) for w in ["the", "they", "then"]]
+        self.assertEqual(sorted(pick_practice_words(words, num_words=3)), ["the", "then", "they"])
+
+    def test_shuffle_unknown_words_picks_any_unknown_word(self):
+        import random
+
+        from precision_worksheets.data.word_lists import FIRST_100
+        from precision_worksheets.tracking import look_alike, shuffle_practice_words
+
+        seen = set()
+        for seed in range(30):
+            picks = shuffle_practice_words(list(FIRST_100), random.Random(seed), 4)
+            self.assertEqual(len(set(picks)), 4)
+            self.assertFalse(any(look_alike(a, b) for a in picks for b in picks if a != b), picks)
+            seen.update(picks)
+        self.assertTrue(seen - set(FIRST_100[:15]))
 
     def test_returns_fewer_than_requested_if_pool_is_small(self):
         words = [WordState("the", STATUS_LEARNING, 0, 0, 0)]
