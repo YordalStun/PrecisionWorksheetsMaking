@@ -17,7 +17,7 @@ import random
 from dataclasses import dataclass, field
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPicture
 from PySide6.QtWidgets import QWidget
 
 from . import sound
@@ -825,7 +825,13 @@ class _Overlay(QWidget):
         self.setFocusPolicy(Qt.NoFocus)
 
     def paintEvent(self, _event) -> None:
-        self.canvas.paint_frame(self)
+        pic = getattr(self.canvas, "_hud_pic", None)
+        if pic is None:
+            self.canvas.paint_frame(self)
+            return
+        p = QPainter(self)
+        p.drawPicture(0, 0, pic)
+        p.end()
 
 
 class PirateOpoly(PirateIsland):
@@ -926,9 +932,21 @@ class PirateOpoly(PirateIsland):
             self._tick_camera(dt)
         if self.city is not None:
             self._sync_city()
-            self.overlay.update()
+            self._refresh_overlay()
         else:
             self.update()
+
+    def _refresh_overlay(self) -> None:
+        """Record this frame's 2D layer; repaint the overlay only if it actually looks different.
+        Most frames the panels and buttons don't change, and redrawing them (and handing the whole
+        layer to the graphics card again) every frame cost more than drawing the 3D city."""
+        pic = QPicture()
+        self.paint_frame(pic)
+        data = pic.data()
+        if data != getattr(self, "_hud_data", None):
+            self._hud_data = data
+            self._hud_pic = pic
+            self.overlay.update()
 
     # -- turn flow ----------------------------------------------------------
     def _begin_turn(self) -> None:
@@ -2248,6 +2266,11 @@ class PirateOpoly(PirateIsland):
                 p.drawPath(path)
             self._label(p, "To the brig!", cx, r.bottom() - 17, 15, INK)
 
+    def _hud_t(self) -> float:
+        """The clock for the panels' little idle animations, ticking 10 times a second: they still
+        bob and wave, but the 2D layer only needs redrawing 10 times a second while nothing else moves."""
+        return math.floor(self.t * 10) / 10
+
     def _draw_panels(self, p: QPainter) -> None:
         g = self.game
         for i, pl in enumerate(g.players):
@@ -2255,13 +2278,13 @@ class PirateOpoly(PirateIsland):
             active = i == g.current and self.state == "play" and self.phase != "over"
             col = qc(pl.color)
             if active:
-                r.translate(0, -abs(3 * math.sin(self.t * 4)))
+                r.translate(0, -abs(3 * math.sin(self._hud_t() * 4)))
                 rounded(p, r.adjusted(-5, -5, 5, 5), 26, QColor(col.red(), col.green(), col.blue(), 90))
             rounded(p, r, 22, QColor(255, 255, 255, 238), col if active else INK, 4 if active else 3)
             circle(p, r.left() + 32, r.top() + 41, 25, col.lighter(160), INK, 2.5)
             p.save()
             p.translate(r.left() + 32, r.top() + 64)
-            draw_character(p, pl.character, 52, col, self.t + i)
+            draw_character(p, pl.character, 52, col, self._hud_t() + i)
             p.restore()
             self._left_label(p, pl.name, r.left() + 64, r.top() + 18, 16, 140)
             _coin(p, r.left() + 74, r.top() + 42, 10)
@@ -2296,7 +2319,7 @@ class PirateOpoly(PirateIsland):
             if sel:
                 rounded(p, rr.adjusted(-5, -5, 5, 5), 20, QColor(255, 214, 10, 150))
             rounded(p, rr, 16, QColor(255, 255, 255, 240), "#ff7a1a" if sel else INK, 4 if sel else 2.5)
-            bob = math.sin(self.t * 4 + r.x()) * 2 if sel else 0
+            bob = math.sin(self._hud_t() * 4 + r.x()) * 2 if sel else 0
             draw_die_icon(p, rr.left() + 27, rr.center().y() + bob, 32, kind, {"snail": 3, "golden": 6, "steer": 4}.get(kind, 5))
             text(p, DICE[kind].name, rr.left() + 72, rr.top() + 22, 14, INK, max_w=60)
             n = "∞" if kind == "normal" else f"x{pl.dice.get(kind, 0)}"

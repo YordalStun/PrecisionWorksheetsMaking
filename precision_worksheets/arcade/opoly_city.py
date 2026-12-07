@@ -17,11 +17,14 @@ import os
 import random
 import tempfile
 
+import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt, QUrl
 from PySide6.QtGui import QColor, QImage, QMatrix3x3, QPainter, QPen, QQuaternion, QVector3D
 
 try:  # Qt Quick is optional - without it Pirate-opoly says so and the rest of the arcade still works
     from PySide6.QtQuickWidgets import QQuickWidget
+
+    from .opoly_shapes import instance_table, linear_rgba
 
     HAVE_QUICK = True
 except Exception:  # pragma: no cover
@@ -36,7 +39,7 @@ BOARD_HALF = 4.9 * M  # 29.4
 TILE_DEPTH = 1.4 * M  # 8.4
 PLOT_DEPTH = 6.0  # deep enough for a building, shallow enough that the rows on two sides never cross
 PLAZA_HALF = BOARD_HALF - TILE_DEPTH - PLOT_DEPTH  # 11.0
-BOARD_TOP = 0.15
+BOARD_TOP = 0.22  # the board sits on a plinth, clear of the pavement (0.14) so the two never flicker
 ROAD_IN, ROAD_OUT = BOARD_HALF + 2.0, BOARD_HALF + 10.0
 WALK_OUT = ROAD_OUT + 3.0
 QUAY_Z = -(WALK_OUT + 2.0)
@@ -384,81 +387,8 @@ Item {
     property real erupt: 0
     property real sunYaw: -38
     property vector3d focusPos: Qt.vector3d(0, 0, 0)
-    property var routes: @@ROUTES@@
     property var dieFaces: @@DIEFACES@@
-    // The crowds and the traffic are drawn as instances (a handful of draw calls for everyone).
-    // Once a frame one loop works out where every arm, leg, head and wheel goes; each instance
-    // entry just reads its own slot (ipw[17] etc.), which keeps the per-frame cost small.
-    property var walkers: @@WALKERS@@
-    property var fans: @@FANS@@
-    property var cars: @@CARS@@
-    property var specW: @@SPECW@@
-    property var specF: @@SPECF@@
-    property var specC: @@SPECC@@
-    property var ipw: []
-    property var irw: []
-    property var ipf: []
-    property var irf: []
-    property var ipc: []
-    property var irc: []
-    property real fansAt: -1
-    readonly property vector3d zero: Qt.vector3d(0, -90000, 0)
-    Component.onCompleted: crowdUpdate(true)
-    onTimeChanged: crowdUpdate(false)
-    function place(spec, P) {
-        var out = [], rot = []
-        for (var i = 0; i < spec.length; i++) {
-            var sp = spec[i], p = P[sp[0]], kind = sp[1], side = sp[5]
-            var vx = sp[2], vy = sp[3], vz = sp[4], ax = 0, az = 0, h = 0
-            if (kind === 1) { ax = side * p[5] * 0.5; h = 22 }
-            else if (kind === 2) { ax = -side * p[5] * 0.6; az = side * p[9]; h = 20 }
-            if (h > 0) { var ca = Math.cos(az); vx += h * Math.sin(az); vy -= h * ca * Math.cos(ax); vz -= h * ca * Math.sin(ax) }
-            var S = p[6]
-            out.push(Qt.vector3d(p[0] + (vx * p[2] + vz * p[3]) * S, (vy + p[7]) * S + p[8], p[1] + (-vx * p[3] + vz * p[2]) * S))
-            rot.push(kind === 3 ? Qt.vector3d(0, p[4], 90) : Qt.vector3d(ax * 57.296, p[4], az * 57.296))
-        }
-        return [out, rot]
-    }
-    function crowdUpdate(all) {
-        var k, w, t, p, yaw, P = [], r
-        for (k = 0; k < walkers.length; k++) {
-            w = walkers[k]; t = w[1] + time / w[2]; p = at(w[0], t); yaw = heading(w[0], t) * 0.0174533
-            var st = time * w[4] + w[1] * 40
-            P.push([p.x, p.z, Math.cos(yaw), Math.sin(yaw), yaw * 57.296, Math.sin(st), w[3], Math.abs(Math.sin(st)) * 4, 2, 0.14])
-        }
-        r = place(specW, P); ipw = r[0]; irw = r[1]
-        P = []
-        for (k = 0; k < cars.length; k++) {
-            w = cars[k]; t = w[1] + time / w[2]; p = at(w[0], t); yaw = heading(w[0], t) * 0.0174533
-            P.push([p.x, p.z, Math.cos(yaw), Math.sin(yaw), yaw * 57.296, 0, 1.7, 0, 2, 0])
-        }
-        r = place(specC, P); ipc = r[0]; irc = r[1]
-        // the crowd by the board only moves much while it cheers
-        if (all || cheer > 0.001 || time - fansAt > 0.25) {
-            fansAt = time
-            P = []
-            for (k = 0; k < fans.length; k++) {
-                w = fans[k]
-                var bounce = Math.max(0, cheer * Math.abs(Math.sin(time * 9 + w[4])) * 40 + Math.sin(time * 2 + w[4]) * 2)
-                P.push([w[0], w[1], Math.cos(w[2]), Math.sin(w[2]), w[2] * 57.296, 0, w[3], bounce, 14,
-                        0.25 + cheer * (2.2 + 0.3 * Math.sin(time * 12 + w[4]))])
-            }
-            r = place(specF, P); ipf = r[0]; irf = r[1]
-        }
-    }
-
-    function at(r, t) {
-        var pts = routes[r]; var n = pts.length
-        var f = (t - Math.floor(t)) * n; var i = Math.floor(f) % n; var k = f - Math.floor(f)
-        var a = pts[i], b = pts[(i + 1) % n]
-        return Qt.vector3d(a[0] + (b[0] - a[0]) * k, 0, a[1] + (b[1] - a[1]) * k)
-    }
-    function heading(r, t) {
-        var pts = routes[r]; var n = pts.length
-        var f = (t - Math.floor(t)) * n; var i = Math.floor(f) % n
-        var a = pts[(i + n - 1) % n], b = pts[(i + 2) % n]
-        return Math.atan2(b[0] - a[0], b[1] - a[1]) * 180 / Math.PI
-    }
+    // The crowds and the traffic are PackedInstances that Python refills each frame (CrowdAnimator).
 
     component Prim: Model {
         property color col: "white"
@@ -843,7 +773,10 @@ Item {
             antialiasingQuality: SceneEnvironment.Medium
             fog: Fog { enabled: true; color: root.night ? "#1d2747" : "#cbe9ff"; depthEnabled: true; depthNear: 16000; depthFar: 52000 }
         }
-        PerspectiveCamera { id: cam; objectName: "cam"; fieldOfView: 52; clipNear: 20; clipFar: 90000; frustumCullingEnabled: true
+        PerspectiveCamera { id: cam; objectName: "cam"; fieldOfView: 52; clipFar: 90000;
+                            // the higher the camera, the further away its near plane: keeps depth precise
+                            // enough that nothing flickers, even on laptop graphics
+                            clipNear: Math.max(20, Math.min(1500, position.y * 0.08)); frustumCullingEnabled: true
                             position: Qt.vector3d(0, 9500, 7000); eulerRotation.x: -50 }
         // The sun swings round with the camera, so whatever you're looking at is lit from the front,
         // and a soft light follows the player whose turn it is - nobody is ever left in the dark.
@@ -880,30 +813,49 @@ def _model(src: str, pos, size, col, extra: str = "") -> str:
     return (f'Prim {{ source: "{src}"; position: {v3(x, y, z)}; scale: {sc(*size)}; col: "{col}"{"; " + extra if extra else ""} }}\n')
 
 
+class _Packs:
+    """The instance tables of the scene being built: each Model drawn with PackedInstances gets a
+    name here, and CityView hands it its table once the scene has loaded."""
+    tables: dict[str, np.ndarray] = {}
+
+    @classmethod
+    def add(cls, table: np.ndarray | None) -> str:
+        name = f"pack{len(cls.tables)}"
+        cls.tables[name] = table
+        return name
+
+
+def _shape(src: str) -> str:
+    if src in ("#Sphere", "#Cylinder"):  # many copies of a small thing: the low-detail shapes are plenty
+        return f"geometry: {'LowSphere' if src == '#Sphere' else 'LowCylinder'} {{}}"
+    return f'source: "{src}"'
+
+
 def _instances(src: str, entries, extra: str = "", rough: float = 0.8) -> str:
-    """One draw call for many copies (position (m), scale, colour)."""
+    """One draw call for many copies (position (m), scale, colour, optional rotation)."""
     if not entries:
         return ""
-    if src in ("#Sphere", "#Cylinder"):  # many copies of a small thing: the low-detail shapes are plenty
-        shape = f"geometry: {'LowSphere' if src == '#Sphere' else 'LowCylinder'} {{}}"
-    else:
-        shape = f'source: "{src}"'
-    rows = ",\n".join(f'InstanceListEntry {{ position: {v3(*pos)}; scale: {sc(*size)}; color: "{col}"'
-                      + (f"; eulerRotation: {sc(*rot)}" if rot else "") + " }"
-                      for pos, size, col, rot in entries)
-    return (f'Model {{ {shape}\n {extra}\n instancing: InstanceList {{ instances: [\n{rows}\n] }}\n'
+    pos = np.array([p for p, _s, _c, _r in entries], dtype=np.float64) * 100
+    scale = np.array([s for _p, s, _c, _r in entries], dtype=np.float64)
+    rot = np.array([r or (0, 0, 0) for _p, _s, _c, r in entries], dtype=np.float64)
+    rgba = np.array([linear_rgba(c) for _p, _s, c, _r in entries], dtype=np.float64)
+    name = _Packs.add(instance_table(pos, scale, rot, rgba))
+    return (f'Model {{ {_shape(src)}\n {extra}\n instancing: PackedInstances {{ objectName: "{name}" }}\n'
             f' materials: PrincipledMaterial {{ baseColor: "white"; roughness: {rough} }} }}\n')
+
+
+def _moving_instances(src: str, name: str, rough: str, extra: str, material: str) -> str:
+    """A Model whose copies move every frame (the crowds and the traffic): CityView refills it."""
+    _Packs.tables[name] = None
+    return (f'Model {{ {_shape(src)}\n {extra}\n instancing: PackedInstances {{ objectName: "{name}" }}\n'
+            f' materials: PrincipledMaterial {{ baseColor: "white"; roughness: {rough}; {material} }} }}\n')
 
 
 def _instanced_parts(entries: list[str], source: str, rough: str, extra: str, material: str) -> str:
     """One model drawn many times (one draw call): entries are InstanceListEntry texts."""
     if not entries:
         return ""
-    src = source.strip('"')
-    if src in ("#Sphere", "#Cylinder"):  # many copies of a small thing: the low-detail shapes are plenty
-        shape = f"geometry: {'LowSphere' if src == '#Sphere' else 'LowCylinder'} {{}}"
-    else:
-        shape = f'source: "{src}"'
+    shape = _shape(source.strip('"'))
     return (f'Model {{ {shape}\n {extra}\n instancing: InstanceList {{ instances: [\n' + ",\n".join(entries)
             + f'\n] }}\n materials: PrincipledMaterial {{ baseColor: "white"; roughness: {rough}; {material} }} }}\n')
 
@@ -927,6 +879,8 @@ class CityBuilder:
         self.fans: list = []
         self.cars: list = []
         self.spec: dict[str, list] = {"w": [], "f": [], "c": []}  # per instance entry: [pose, kind, x, y, z, side]
+        self.spec_look: dict[str, list] = {"w": [], "f": [], "c": []}  # per instance entry: (scale, colour, model name)
+        self.tables: dict[str, np.ndarray | None] = {}
         self.buildings: list[tuple[float, float, float, float, float]] = []
 
     def route(self, pts) -> int:
@@ -934,17 +888,16 @@ class CityBuilder:
         return len(self.routes) - 1
 
     def build(self) -> str:
+        _Packs.tables = {}
         parts = [self._ground(), self._board(), self._plots(), self._roads(), self._city(), self._harbour(),
                  self._plaza(), self._traffic(), self._people(), self._sky(), self._details(), self._game_objects()]
         qml_head = QML_HEAD
         head = (qml_head.replace("@@WINDOWS@@", self.windows_url).replace("@@DICE@@", self.dice_url)
                 .replace("@@SIGNS@@", self.sign_url)
-                .replace("@@ROUTES@@", repr(self.routes)).replace("@@DIEFACES@@", repr(self.die_faces))
-                .replace("@@WALKERS@@", repr(self.walkers)).replace("@@FANS@@", repr(self.fans))
-                .replace("@@CARS@@", repr(self.cars)).replace("@@SPECW@@", repr(self.spec["w"]))
-                .replace("@@SPECF@@", repr(self.spec["f"])).replace("@@SPECC@@", repr(self.spec["c"])))
+                .replace("@@DIEFACES@@", repr(self.die_faces)))
         for key, url in self.urls.items():
             head = head.replace(key, url)
+        self.tables = _Packs.tables
         return head + "".join(parts) + QML_TAIL
 
     # -- pieces ---------------------------------------------------------------
@@ -958,8 +911,9 @@ class CityBuilder:
     def _board(self) -> str:
         h = BOARD_HALF
         out = [
-            _box((0, BOARD_TOP / 2 - 0.01, 0), (2 * h + 0.4, BOARD_TOP, 2 * h + 0.4), "#8a5a35", "castsShadows: false"),
-            f'Model {{ source: "#Rectangle"; position: {v3(0, BOARD_TOP + 0.005, 0)}; eulerRotation.x: -90; '
+            # the brown rim: its top a clear 6 cm above the pavement and 2 cm below the board picture
+            _box((0, (BOARD_TOP - 0.03) / 2, 0), (2 * h + 0.4, BOARD_TOP - 0.01, 2 * h + 0.4), "#8a5a35", "castsShadows: false"),
+            f'Model {{ source: "#Rectangle"; position: {v3(0, BOARD_TOP, 0)}; eulerRotation.x: -90; '
             f'scale: {sc(2 * h, 2 * h, 1)}; castsShadows: false\n'
             f' materials: PrincipledMaterial {{ roughness: 0.75; baseColorMap: Texture {{ source: "{self.board_url}"; '
             f'generateMipmaps: true; mipFilter: Texture.Linear }} }} }}\n',
@@ -1014,7 +968,8 @@ class CityBuilder:
         span = 2 * ROAD_OUT
         for dx, dz, sx, sz in ((0, mid, span, w), (0, -mid, span, w), (mid, 0, w, span), (-mid, 0, w, span)):
             out.append(_box((dx, 0.0, dz), (sx, 0.04, sz), "#4a4e5a", "castsShadows: false"))
-        for half, width in ((BOARD_HALF + 1.0, 2.0), (ROAD_OUT + 1.5, 3.0)):
+        # the pavement round the board starts where the board's rim ends, so they never overlap
+        for half, width in ((BOARD_HALF + 1.1, 1.8), (ROAD_OUT + 1.5, 3.0)):
             span = 2 * (half + width / 2)
             for dx, dz, sx, sz in ((0, half, span, width), (0, -half, span, width), (half, 0, width, span), (-half, 0, width, span)):
                 out.append(_box((dx, 0.07, dz), (sx, 0.14, sz), "#e8e2d6", "castsShadows: false"))
@@ -1252,10 +1207,9 @@ class CityBuilder:
                 S = 1.7
 
                 def add(part, lx, ly, lz, size, colour, kind=0):
-                    e = len(self.spec["c"])
                     self.spec["c"].append([c, kind, lx, ly, lz, 0])
-                    parts[part].append(f'InstanceListEntry {{ position: root.ipc[{e}] || root.zero; eulerRotation: root.irc[{e}] || root.zero; '
-                                       f'scale: {sc(*(v * S for v in size))}; color: "{colour}" }}')
+                    self.spec_look["c"].append((tuple(v * S for v in size), colour, f"traffic_{part}"))
+                    parts[part].append(1)
 
                 if bus:
                     add("body", 0, 95, 0, (1.5, 1.5, 4.6), col)
@@ -1280,7 +1234,7 @@ class CityBuilder:
                           "emissiveFactor: root.night ? Qt.vector3d(1.4, 1.3, 0.9) : Qt.vector3d(0.3, 0.3, 0.2)"),
                  "tail": ('"#Cube"', "0.3", "castsShadows: false",
                           "emissiveFactor: root.night ? Qt.vector3d(1.2, 0.1, 0.1) : Qt.vector3d(0.2, 0, 0)")}
-        return "".join(_instanced_parts(parts[k], *looks[k]) for k in parts)
+        return "".join(_moving_instances(looks[k][0].strip('"'), f"traffic_{k}", *looks[k][1:]) for k in parts if parts[k])
 
     def _people(self) -> str:
         inner_walk = self.route(rrect_route(BOARD_HALF + 1.4, 1.5, 360))
@@ -1293,14 +1247,10 @@ class CityBuilder:
             shirt, skin = rng.choice(SHIRTS), rng.choice(SKINS)
             trousers = rng.choice(("#3a3550", "#2b4c7e", "#5c4033", "#4a4e5a", "#6b7280", "#1d3557"))
             hair = rng.choice(("#2d1b0e", "#5a3825", "#d4a017", "#1a1a1a", "#8b4513", "#c0c0c0"))
-            arr = {"w": "ipw", "f": "ipf"}[group]
-            rot = {"w": "irw", "f": "irf"}[group]
-
             def add(part, kind, lx, ly, lz, side, size, colour):
-                e = len(self.spec[group])
                 self.spec[group].append([k, kind, lx, ly, lz, side])
-                parts[part].append(f'InstanceListEntry {{ position: root.{arr}[{e}] || root.zero; eulerRotation: root.{rot}[{e}] || root.zero; '
-                                   f'scale: {sc(*(v * S for v in size))}; color: "{colour}" }}')
+                self.spec_look[group].append((tuple(v * S for v in size), colour, f"crowd_{part}"))
+                parts[part].append(1)
 
             for side in (-1, 1):
                 add("legs", 1, side * 8, 46, 0, side, (0.15, 0.44, 0.15), trousers)
@@ -1331,7 +1281,8 @@ class CityBuilder:
             person("f", len(self.fans) - 1, S)
         looks = {"legs": '"#Cylinder"', "body": '"#Cylinder"', "arms": '"#Cylinder"', "head": '"#Sphere"',
                  "hair": '"#Sphere"', "cap": '"#Cylinder"', "pack": '"#Cube"'}
-        return "".join(_instanced_parts(parts[k], looks[k], "0.75", "castsShadows: false", "") for k in parts)
+        return "".join(_moving_instances(looks[k].strip('"'), f"crowd_{k}", "0.75", "castsShadows: false", "")
+                       for k in parts if parts[k])
 
     def _sky(self) -> str:
         out = []
@@ -1512,6 +1463,107 @@ class CityBuilder:
         return lot_xz(self.geo, i)
 
 
+class CrowdAnimator:
+    """Walks the people round the pavements, drives the traffic and bounces the cheering crowd: once a
+    frame it works out every arm, leg, head and wheel in one go (numpy) and refills the instance tables."""
+
+    def __init__(self, builder: "CityBuilder"):
+        self.routes = [np.array(r, dtype=np.float64) for r in builder.routes]
+        self.groups = {}
+        for key in ("w", "c", "f"):
+            spec = np.array(builder.spec[key], dtype=np.float64).reshape(-1, 6)
+            looks = builder.spec_look[key]
+            self.groups[key] = {
+                "owner": spec[:, 0].astype(int), "kind": spec[:, 1].astype(int), "local": spec[:, 2:5],
+                "side": spec[:, 5],
+                "scale": np.array([lk[0] for lk in looks], dtype=np.float64).reshape(-1, 3),
+                "rgba": np.array([linear_rgba(lk[1]) for lk in looks], dtype=np.float64).reshape(-1, 4),
+            }
+        self.parts: dict[str, list[tuple[str, np.ndarray]]] = {}
+        for key in ("w", "c", "f"):
+            names = np.array([lk[2] for lk in builder.spec_look[key]])
+            for name in dict.fromkeys(names.tolist()):
+                self.parts.setdefault(name, []).append((key, np.nonzero(names == name)[0]))
+        w = np.array(builder.walkers, dtype=np.float64).reshape(-1, 5)
+        self.walkers = {"lane": w[:, 0].astype(int), "off": w[:, 1], "lap": w[:, 2], "S": w[:, 3], "step": w[:, 4]}
+        c = np.array(builder.cars, dtype=np.float64).reshape(-1, 3)
+        self.cars = {"lane": c[:, 0].astype(int), "off": c[:, 1], "lap": c[:, 2]}
+        self.fans = np.array(builder.fans, dtype=np.float64).reshape(-1, 5)
+        self.rows: dict[str, np.ndarray] = {}
+        self.fans_at = -1.0
+
+    def _along(self, lanes: np.ndarray, t: np.ndarray):
+        """Where on its route each one is (cm) and which way it faces (radians)."""
+        x, z, yaw = np.empty(len(t)), np.empty(len(t)), np.empty(len(t))
+        for r in np.unique(lanes):
+            m = lanes == r
+            pts = self.routes[r]
+            n = len(pts)
+            f = (t[m] - np.floor(t[m])) * n
+            i = np.floor(f).astype(int) % n
+            k = f - np.floor(f)
+            a, b = pts[i], pts[(i + 1) % n]
+            x[m] = a[:, 0] + (b[:, 0] - a[:, 0]) * k
+            z[m] = a[:, 1] + (b[:, 1] - a[:, 1]) * k
+            a2, b2 = pts[(i - 1) % n], pts[(i + 2) % n]
+            yaw[m] = np.arctan2(b2[:, 0] - a2[:, 0], b2[:, 1] - a2[:, 1])
+        return x, z, yaw
+
+    def _place(self, key: str, P: np.ndarray) -> np.ndarray:
+        """Each body part / car part from its owner's pose: P columns are x, z, cos(yaw), sin(yaw),
+        yaw (deg), stride swing, size, lift, base height, arms out."""
+        g = self.groups[key]
+        if not len(g["owner"]):
+            return np.zeros((0, 20), np.float32)
+        p = P[g["owner"]]
+        kind, side = g["kind"], g["side"]
+        vx, vy, vz = g["local"][:, 0].copy(), g["local"][:, 1].copy(), g["local"][:, 2].copy()
+        legs, arms = kind == 1, kind == 2
+        ax = np.where(legs, side * p[:, 5] * 0.5, np.where(arms, -side * p[:, 5] * 0.6, 0.0))
+        az = np.where(arms, side * p[:, 9], 0.0)
+        h = np.where(legs, 22.0, np.where(arms, 20.0, 0.0))
+        ca = np.cos(az)
+        vx += h * np.sin(az)
+        vy -= h * ca * np.cos(ax)
+        vz -= h * ca * np.sin(ax)
+        S, c, s = p[:, 6], p[:, 2], p[:, 3]
+        pos = np.stack([p[:, 0] + (vx * c + vz * s) * S, (vy + p[:, 7]) * S + p[:, 8], p[:, 1] + (-vx * s + vz * c) * S], axis=1)
+        wheel = kind == 3
+        euler = np.stack([np.where(wheel, 0.0, np.degrees(ax)), p[:, 4], np.where(wheel, 90.0, np.degrees(az))], axis=1)
+        return instance_table(pos, g["scale"], euler, g["rgba"])
+
+    def update(self, time: float, cheer: float, packs: dict) -> None:
+        w = self.walkers
+        if len(w["lane"]):
+            x, z, yaw = self._along(w["lane"], w["off"] + time / w["lap"])
+            st = time * w["step"] + w["off"] * 40
+            one = np.ones_like(x)
+            self.rows["w"] = self._place("w", np.stack([x, z, np.cos(yaw), np.sin(yaw), np.degrees(yaw), np.sin(st), w["S"],
+                                                        np.abs(np.sin(st)) * 4, 2 * one, 0.14 * one], axis=1))
+        c = self.cars
+        if len(c["lane"]):
+            x, z, yaw = self._along(c["lane"], c["off"] + time / c["lap"])
+            zero = np.zeros_like(x)
+            self.rows["c"] = self._place("c", np.stack([x, z, np.cos(yaw), np.sin(yaw), np.degrees(yaw), zero, zero + 1.7,
+                                                        zero, zero + 2, zero], axis=1))
+        moved_fans = False
+        if len(self.fans) and ("f" not in self.rows or cheer > 0.001 or time - self.fans_at > 0.25):
+            self.fans_at = time  # the crowd by the board only moves much while it cheers
+            f = self.fans
+            ph = f[:, 4]
+            bounce = np.maximum(0, cheer * np.abs(np.sin(time * 9 + ph)) * 40 + np.sin(time * 2 + ph) * 2)
+            zero = np.zeros(len(f))
+            self.rows["f"] = self._place("f", np.stack([f[:, 0], f[:, 1], np.cos(f[:, 2]), np.sin(f[:, 2]), np.degrees(f[:, 2]),
+                                                        zero, f[:, 3], bounce, zero + 14,
+                                                        0.25 + cheer * (2.2 + 0.3 * np.sin(time * 12 + ph))], axis=1))
+            moved_fans = True
+        for name, pieces in self.parts.items():
+            obj = packs.get(name)
+            if obj is None or (all(key == "f" for key, _ in pieces) and not moved_fans):
+                continue
+            obj.set_table(np.concatenate([self.rows[key][idx] for key, idx in pieces if key in self.rows]))
+
+
 class CityView(QQuickWidget if HAVE_QUICK else object):
     """The live 3D city. Check `.ok` after creating it."""
 
@@ -1554,12 +1606,25 @@ class CityView(QQuickWidget if HAVE_QUICK else object):
         self.highlight_obj = find("highlight")
         self.arrows = [find(f"arrow{k}") for k in range(2)]
         self.pot_obj = find("potpile")
-        self.ok = all(o is not None for o in [self.view, self.cam, *self.pawns, *self.dice, self.highlight_obj])
+        from .opoly_shapes import PackedInstances
+
+        self.packs = {name: root.findChild(PackedInstances, name) for name in builder.tables}
+        for name, table in builder.tables.items():
+            if table is not None and self.packs[name] is not None:
+                self.packs[name].set_table(table)
+        self.crowd = CrowdAnimator(builder)
+        self._animate()
+        root.timeChanged.connect(self._animate)
+        self.ok = all(o is not None for o in [self.view, self.cam, *self.pawns, *self.dice, self.highlight_obj, *self.packs.values()])
         self._frames = 0
         self._fps_clock = None
         self.quickWindow().afterFrameEnd.connect(self._count_frame)  # (a QQuickWidget never "swaps")
         self.fps = 0.0
         self._slow_seconds = 0
+
+    def _animate(self) -> None:
+        r = self.root
+        self.crowd.update(float(r.property("time")), float(r.property("cheer")), self.packs)
 
     # -- per-frame updates from the game --------------------------------------
     def set_camera(self, eye, target) -> None:

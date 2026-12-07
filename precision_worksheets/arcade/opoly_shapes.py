@@ -11,9 +11,10 @@ from __future__ import annotations
 import math
 import struct
 
+import numpy as np
 from PySide6.QtCore import QByteArray
-from PySide6.QtGui import QVector3D
-from PySide6.QtQuick3D import QQuick3DGeometry
+from PySide6.QtGui import QColor, QVector3D, QVector4D
+from PySide6.QtQuick3D import QQuick3DGeometry, QQuick3DInstancing
 
 _registered = False
 
@@ -82,6 +83,64 @@ class LowCylinder(QQuick3DGeometry):
         _finish(self, v, i, QVector3D(-50, -50, -50), QVector3D(50, 50, 50))
 
 
+class PackedInstances(QQuick3DInstancing):
+    """Many copies of one model from a ready-made table (one row of 20 floats per copy: the
+    3 x 4 transform, the colour and spare data). Python fills it - no QML object per copy, which
+    keeps the scene quick to load and lets the crowds move without any per-copy JavaScript."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._data = QByteArray()
+        self._count = 0
+
+    def set_table(self, table: np.ndarray) -> None:
+        table = np.ascontiguousarray(table, dtype=np.float32)
+        self._data = QByteArray(table.tobytes())
+        self._count = len(table)
+        self.markDirty()
+
+    def getInstanceBuffer(self):
+        return self._data, self._count
+
+
+_LINEAR: dict[str, tuple[float, float, float, float]] = {}
+
+
+def linear_rgba(colour: str) -> tuple[float, float, float, float]:
+    """A colour as an instance table stores it (Qt's own sRGB -> linear conversion)."""
+    got = _LINEAR.get(colour)
+    if got is None:
+        e = QQuick3DInstancing.calculateTableEntry(QVector3D(), QVector3D(1, 1, 1), QVector3D(), QColor(colour), QVector4D())
+        c = e.color
+        got = _LINEAR[colour] = (c.x(), c.y(), c.z(), c.w())
+    return got
+
+
+def instance_table(pos: np.ndarray, scale: np.ndarray, euler_deg: np.ndarray, rgba: np.ndarray) -> np.ndarray:
+    """Rows for PackedInstances: position (n x 3), scale (n x 3), Euler rotation in degrees (n x 3,
+    applied like Qt's eulerRotation: z, then x, then y) and linear colour (n x 4)."""
+    n = len(pos)
+    rx, ry, rz = np.radians(euler_deg[:, 0]), np.radians(euler_deg[:, 1]), np.radians(euler_deg[:, 2])
+    cx, sx, cy, sy, cz, sz = np.cos(rx), np.sin(rx), np.cos(ry), np.sin(ry), np.cos(rz), np.sin(rz)
+    # R = Ry * Rx * Rz
+    r00 = cy * cz + sy * sx * sz
+    r01 = -cy * sz + sy * sx * cz
+    r02 = sy * cx
+    r10 = cx * sz
+    r11 = cx * cz
+    r12 = -sx
+    r20 = -sy * cz + cy * sx * sz
+    r21 = sy * sz + cy * sx * cz
+    r22 = cy * cx
+    out = np.zeros((n, 20), dtype=np.float32)
+    kx, ky, kz = scale[:, 0], scale[:, 1], scale[:, 2]
+    out[:, 0], out[:, 1], out[:, 2], out[:, 3] = r00 * kx, r01 * ky, r02 * kz, pos[:, 0]
+    out[:, 4], out[:, 5], out[:, 6], out[:, 7] = r10 * kx, r11 * ky, r12 * kz, pos[:, 1]
+    out[:, 8], out[:, 9], out[:, 10], out[:, 11] = r20 * kx, r21 * ky, r22 * kz, pos[:, 2]
+    out[:, 12:16] = rgba
+    return out
+
+
 def register() -> None:
     global _registered
     if _registered:
@@ -90,4 +149,5 @@ def register() -> None:
 
     qmlRegisterType(LowSphere, "Opoly", 1, 0, "LowSphere")
     qmlRegisterType(LowCylinder, "Opoly", 1, 0, "LowCylinder")
+    qmlRegisterType(PackedInstances, "Opoly", 1, 0, "PackedInstances")
     _registered = True
