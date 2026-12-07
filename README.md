@@ -156,7 +156,8 @@ list, and in the Excel export.
   L) switches to night time with lit windows, street lamps and headlights.
   The sun follows the camera and a soft light follows the player whose
   turn it is. It needs the computer's graphics card and starts in about a
-  second. Below about 27 frames a second it steps down by itself - first no
+  second (a "Building the city..." card shows at once, and a click or key
+  skips the 3-2-1 countdown). Below about 27 frames a second it steps down by itself - first no
   shadows or anti-aliasing ("fast"), then the 3D drawn at 80% and 65% size
   ("fast+", "fast++"); the FPS counter shows how it's doing.
 - **Pirate Island** *(3D)* - a Monopoly-style board game for 1-4

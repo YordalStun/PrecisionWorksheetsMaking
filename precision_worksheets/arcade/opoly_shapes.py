@@ -12,9 +12,9 @@ import math
 import struct
 
 import numpy as np
-from PySide6.QtCore import QByteArray
-from PySide6.QtGui import QColor, QVector3D, QVector4D
-from PySide6.QtQuick3D import QQuick3DGeometry, QQuick3DInstancing
+from PySide6.QtCore import QByteArray, Qt
+from PySide6.QtGui import QColor, QImage, QVector3D, QVector4D
+from PySide6.QtQuick3D import QQuick3DGeometry, QQuick3DInstancing, QQuick3DTextureData
 
 _registered = False
 
@@ -106,6 +106,22 @@ class BakedMesh(QQuick3DGeometry):
         self.update()
 
 
+class RawTexture(QQuick3DTextureData):
+    """A picture handed straight to the graphics card - no saving it as a JPG and loading it back."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+
+    def set_image(self, img: QImage) -> None:
+        img = img.convertToFormat(QImage.Format_RGBA8888)
+        # the graphics card wants the bottom row first
+        img = img.flipped(Qt.Orientation.Vertical) if hasattr(img, "flipped") else img.mirrored(False, True)
+        self.setSize(img.size())
+        self.setFormat(QQuick3DTextureData.Format.RGBA8)
+        self.setHasTransparency(img.hasAlphaChannel())
+        self.setTextureData(QByteArray(bytes(img.constBits())))
+
+
 class PackedInstances(QQuick3DInstancing):
     """Many copies of one model from a ready-made table (one row of 20 floats per copy: the
     3 x 4 transform, the colour and spare data). Python fills it - no QML object per copy, which
@@ -174,4 +190,5 @@ def register() -> None:
     qmlRegisterType(LowCylinder, "Opoly", 1, 0, "LowCylinder")
     qmlRegisterType(PackedInstances, "Opoly", 1, 0, "PackedInstances")
     qmlRegisterType(BakedMesh, "Opoly", 1, 0, "BakedMesh")
+    qmlRegisterType(RawTexture, "Opoly", 1, 0, "RawTexture")
     _registered = True

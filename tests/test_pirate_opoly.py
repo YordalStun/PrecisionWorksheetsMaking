@@ -326,6 +326,29 @@ class TestPirateOpolyCanvas(unittest.TestCase):
             g.key(getattr(Qt, f"Key_{n - i}"))  # pick them in reverse, so nobody gets the default
         self.assertEqual([p.character for p in g.game.players], [CHARACTERS[n - 1 - i] for i in range(n)])
 
+    def test_a_click_skips_the_countdown(self):
+        from PySide6.QtCore import QPointF
+        from PySide6.QtGui import QMouseEvent
+
+        g = self._fresh()
+        g.advance(0.5)
+        self.assertEqual(g.state, "intro")
+        ev = QMouseEvent(QMouseEvent.Type.MouseButtonPress, QPointF(10, 10), QPointF(10, 10), Qt.LeftButton, Qt.LeftButton,
+                         Qt.NoModifier)
+        g.mousePressEvent(ev)
+        g.advance(0.05)
+        self.assertEqual(g.state, "play")
+        self.assertEqual(g.phase, "setup")
+
+    def _fresh(self):
+        from precision_worksheets.arcade.pirate_opoly import PirateOpoly
+
+        g = PirateOpoly(WORDS, on_finish=lambda *a: None)
+        g.resize(1000, 680)
+        g._timer.stop()
+        self.addCleanup(g.deleteLater)
+        return g
+
     def test_character_select(self):
         g = self.make()
         g.key(Qt.Key_2)

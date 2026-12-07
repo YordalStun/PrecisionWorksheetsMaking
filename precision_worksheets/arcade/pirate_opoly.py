@@ -16,7 +16,7 @@ import math
 import random
 from dataclasses import dataclass, field
 
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPicture
 from PySide6.QtWidgets import QWidget
 
@@ -874,7 +874,7 @@ class PirateOpoly(PirateIsland):
                     "Build lots - streets with houses are worth extra at the end. The richest pirate wins!")
     star_thresholds = (25, 40, 55)
     geo = GEO
-    TEX_SCALE = 3.0
+    TEX_SCALE = 2.09  # a 2048 x 2048 board picture: sharp at street level, quick to hand to the graphics card
     use_3d = True  # tests switch the 3D city off
 
     # -- setup ------------------------------------------------------------
@@ -906,7 +906,66 @@ class PirateOpoly(PirateIsland):
         self._fps = 0.0
         self._last_coin_sound = 0.0
         self._lots_shown: dict[int, tuple] = {}
+        if self.use_3d and HAVE_QUICK:
+            # Show a "building the city" card at once; the city is built straight after it's on screen
+            # (see paintEvent), so the window never just sits there frozen.
+            for child in (getattr(self, "city", None), getattr(self, "overlay", None)):
+                if child is not None:
+                    child.hide()
+            self._loading = "waiting"
+            self.update()
+        else:
+            self._build_city()
+
+    INTRO_SECONDS = 0.7 * 3 + 0.5  # the countdown on the title card (see GameCanvas.advance)
+
+    def _skip_intro(self) -> bool:
+        """A click or key on the title card starts straight away."""
+        if self.state == "intro" and not getattr(self, "_loading", None) and self.state_t > 0.3:
+            self.state_t = max(self.state_t, self.INTRO_SECONDS)
+            self._last_count = 1  # so the "go!" sound still plays
+            return True
+        return False
+
+    def mousePressEvent(self, event) -> None:
+        if not self._skip_intro():
+            super().mousePressEvent(event)
+
+    def keyPressEvent(self, event) -> None:
+        if event.key() != Qt.Key_Escape and self._skip_intro():
+            return
+        super().keyPressEvent(event)
+
+    def _draw_intro(self, p: QPainter) -> None:
+        super()._draw_intro(p)
+        text(p, "Click or press a key to start now", W / 2, 562, 17, WHITE, INK, 4, max_w=600)
+
+    def _finish_loading(self) -> None:
+        if getattr(self, "_loading", None) != "painted":
+            return
+        self._loading = "building"
         self._build_city()
+        self._loading = None
+        self.state_t = 0.0  # the intro starts now
+        self._last = 0
+
+    def _draw_loading(self, p: QPainter) -> None:
+        g = QLinearGradient(0, 0, 0, self.height())
+        g.setColorAt(0, QColor("#7cc6f5"))
+        g.setColorAt(1, QColor("#e6f6ff"))
+        p.fillRect(self.rect(), g)
+        s, ox, oy = self._transform()
+        p.translate(ox, oy)
+        p.scale(s, s)
+        card = QRectF(W / 2 - 300, 200, 600, 280)
+        rounded(p, card, 34, WHITE, INK, 5, shadow=10)
+        text(p, self.title, W / 2, 262, 40, "#ff6363", INK, 8, max_w=540)
+        text(p, "Building the city...", W / 2, 322, 22, "#6b5ca5", bold=False, max_w=540)
+        for i, kind in enumerate(CHARACTERS):
+            p.save()
+            p.translate(W / 2 + (i - 1.5) * 120, 462)
+            draw_character(p, kind, 100, PLAYER_COLORS[i], i * 0.7)
+            p.restore()
 
     def _build_city(self) -> None:
         old = getattr(self, "city", None)
@@ -945,10 +1004,23 @@ class PirateOpoly(PirateIsland):
                 child.setGeometry(self.rect())
 
     def paintEvent(self, event) -> None:
+        loading = getattr(self, "_loading", None)
+        if loading:
+            p = QPainter(self)
+            p.setRenderHint(QPainter.Antialiasing)
+            p.setRenderHint(QPainter.TextAntialiasing)
+            self._draw_loading(p)
+            p.end()
+            if loading == "waiting":
+                self._loading = "painted"
+                QTimer.singleShot(0, self._finish_loading)  # once this card has reached the screen
+            return
         if self.city is None:
             super().paintEvent(event)  # simple 2D mode: no 3D city on this computer
 
     def _frame(self) -> None:
+        if getattr(self, "_loading", None):
+            return
         now = self._clock.elapsed()
         dt = min(0.05, (now - self._last) / 1000.0) if self._last else 0.016
         self._last = now
@@ -1343,6 +1415,8 @@ class PirateOpoly(PirateIsland):
 
     # -- input ------------------------------------------------------------------
     def click(self, x: float, y: float) -> None:
+        if getattr(self, "_loading", None):
+            return
         if self.game is not None and self._map_rect().contains(x, y) and (self.map_view or self.phase in self.MAP_PHASES):
             self._toggle_map()
             return
@@ -2139,6 +2213,8 @@ class PirateOpoly(PirateIsland):
             self._fly_coins((sx, sy), self._panel_pos(self.game.current), gold)
 
     def key(self, k: int) -> None:
+        if getattr(self, "_loading", None):
+            return
         ph = self.phase
         if k == Qt.Key_M:
             self._toggle_map()

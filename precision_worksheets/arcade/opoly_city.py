@@ -12,6 +12,7 @@ position written into the QML is multiplied by 100.
 
 from __future__ import annotations
 
+import hashlib
 import math
 import os
 import random
@@ -132,14 +133,14 @@ def _texture_dir() -> str:
     return folder
 
 
-def _tidy_old_games(max_age_s: float = 3600.0) -> None:
-    """Each game writes its own board picture and scene file; remove ones from earlier games."""
+def _tidy_old_games(max_age_s: float = 30 * 86400.0) -> None:
+    """Remove scene files (and pictures from older versions) that haven't been used for a month."""
     import time
 
     folder = _texture_dir()
     now = time.time()
     for name in os.listdir(folder):
-        if name.startswith(("board_", "signs_", "city_")):
+        if name.startswith(("board_", "signs_", "city_", "scene_", "dice.")):
             path = os.path.join(folder, name)
             try:
                 if now - os.path.getmtime(path) > max_age_s:
@@ -801,6 +802,7 @@ def _model(src: str, pos, size, col, extra: str = "") -> str:
     return (f'Prim {{ source: "{src}"; position: {v3(x, y, z)}; scale: {sc(*size)}; col: "{col}"{"; " + extra if extra else ""} }}\n')
 
 
+RAW_TEXTURES = ("texBoard", "texSigns", "texDice")
 MID_SHAPES = {"midSphere": "#Sphere", "midCylinder": "#Cylinder", "midCone": "#Cone"}
 
 
@@ -893,7 +895,11 @@ class CityBuilder:
         body, self.bakes = bake_scene("".join(parts).replace("@@SIGNS@@", self.sign_url), linear_rgba,
                                       lambda c: QColor(c).darker(135).name())
         qml = (head + body + "".join(self._baked_model(k, key) for k, key in enumerate(self.bakes))
-               + "".join(f'BakedMesh {{ id: {name}; objectName: "{name}" }}\n' for name in MID_SHAPES) + QML_TAIL)
+               + "".join(f'BakedMesh {{ id: {name}; objectName: "{name}" }}\n' for name in MID_SHAPES)
+               + "".join(f'RawTexture {{ id: {name}; objectName: "{name}" }}\n' for name in RAW_TEXTURES) + QML_TAIL)
+        # pictures that CityView hands over directly (see RawTexture) instead of from a file
+        for name in RAW_TEXTURES:
+            qml = qml.replace(f'source: "@@TEX:{name}@@"', f"textureData: {name}")
         # Qt's own sphere, cylinder and cone are very finely made; these look the same at this size
         for name, shape in MID_SHAPES.items():
             qml = qml.replace(f'source: "{shape}"', f"geometry: {name}")
@@ -1555,7 +1561,7 @@ class CrowdAnimator:
     def _along(self, lanes: np.ndarray, t: np.ndarray):
         """Where on its route each one is (cm) and which way it faces (radians)."""
         x, z, yaw = np.empty(len(t)), np.empty(len(t)), np.empty(len(t))
-        for r in np.unique(lanes):
+        for r in set(lanes.tolist()):  # (not np.unique: that drags in numpy.ma, a slow first import)
             m = lanes == r
             pts = self.routes[r]
             n = len(pts)
@@ -1640,15 +1646,18 @@ class CityView(QQuickWidget if HAVE_QUICK else object):
         self.setClearColor(QColor("#a9dcff"))
         signs = [(sq.word, group_colors[sq.group]) for sq in squares if sq.kind == "word"]
         _tidy_old_games()
-        stamp = random.randint(0, 10 ** 9)
-        builder = CityBuilder(geo, squares, _save(board_image, f"board_{stamp}.jpg"), _save(signs_texture(signs), f"signs_{stamp}.jpg"),
-                              _cached(windows_texture, "windows.png"), _save(dice_texture(die_kinds), "dice.png"), die_faces)
+        builder = CityBuilder(geo, squares, "@@TEX:texBoard@@", "@@TEX:texSigns@@",
+                              _cached(windows_texture, "windows.png"), "@@TEX:texDice@@", die_faces)
         builder.urls = {"@@LITWINDOWS@@": _cached(lit_windows_texture, "windows_lit.png"),
                         "@@SKYDAY@@": _cached_ktx(False), "@@SKYNIGHT@@": _cached_ktx(True)}
         self.builder = builder
-        qml_path = os.path.join(_texture_dir(), f"city_{stamp}.qml")
-        with open(qml_path, "w", encoding="utf-8") as f:
-            f.write(builder.build())
+        # The scene is the same every game (the words are in the pictures, handed over below), so it's
+        # saved under a name from its contents: Qt then reuses the compiled copy it cached last time.
+        qml = builder.build()
+        qml_path = os.path.join(_texture_dir(), f"scene_{hashlib.sha1(qml.encode('utf-8')).hexdigest()[:16]}.qml")
+        if not os.path.exists(qml_path):
+            with open(qml_path, "w", encoding="utf-8") as f:
+                f.write(qml)
         self.setSource(QUrl.fromLocalFile(qml_path))
         self.errors_text = "\n".join(e.toString() for e in self.errors())
         root = self.rootObject()
@@ -1678,6 +1687,13 @@ class CityView(QQuickWidget if HAVE_QUICK else object):
             mesh = root.findChild(BakedMesh, f"bake{k}")
             if mesh is not None:
                 mesh.set_mesh(*batch.arrays())
+        from .opoly_shapes import RawTexture
+
+        pictures = {"texBoard": board_image, "texSigns": signs_texture(signs), "texDice": dice_texture(die_kinds)}
+        for name, img in pictures.items():
+            tex = root.findChild(RawTexture, name)
+            if tex is not None:
+                tex.set_image(img)
         for name, shape in MID_SHAPES.items():
             mesh = root.findChild(BakedMesh, name)
             if mesh is not None:
