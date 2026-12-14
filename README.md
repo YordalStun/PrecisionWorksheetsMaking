@@ -254,6 +254,15 @@ words** picks a fresh random set from every word they don't know yet, and
 lets you hand-pick. A shuffled or hand-picked set stays until a word is
 mastered.
 
+### Summary sheet for all children
+
+On the **Children** screen, **Summary sheet - all children (PDF)...** prints
+one landscape sheet with a row per child: year group, word list, known at
+first assessment, known now, learned through practice, words practised and
+practice sessions (the Summary box of each child's progress report), with
+class totals at the bottom. It runs on to more pages if there are many
+children, repeating the headings.
+
 ## Fonts
 
 Every page is set in **Comic Sans MS**. It's a standard Windows font (has

@@ -181,7 +181,14 @@ class ChildrenListScreen(QWidget):
         header.addWidget(quick_btn)
         layout.addLayout(header)
 
+        self.conn = conn
         children = db.list_children(conn)
+        if children:
+            summary_btn = QPushButton("\U0001f5a8 Summary sheet - all children (PDF)...")
+            summary_btn.setToolTip("One sheet with every child's summary: known at first, known now, learned, "
+                                   "words practised and practice sessions.")
+            summary_btn.clicked.connect(self._export_class_summary)
+            header.insertWidget(header.count() - 2, summary_btn)
         if not children:
             empty = QLabel('No children yet - click "+ Add Child" to get started.')
             empty.setObjectName("MutedLabel")
@@ -227,6 +234,23 @@ class ChildrenListScreen(QWidget):
         header_view.setSectionResizeMode(4, header_view.ResizeMode.Fixed)
 
         layout.addWidget(table, 1)
+
+
+    def _export_class_summary(self) -> None:
+        from .progress_report import export_class_summary
+
+        default = os.path.join(DEFAULT_OUTPUT_DIR, f"progress_summary_{datetime.date.today():%Y-%m-%d}.pdf")
+        path, _ = QFileDialog.getSaveFileName(self, "Save summary sheet", default, "PDF files (*.pdf)")
+        if not path:
+            return
+        try:
+            os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+            export_class_summary(self.conn, path)
+        except OSError as exc:
+            show_error(self, "Couldn't save the summary", str(exc))
+            return
+        if ask_yes_no(self, "Summary saved", "Summary sheet saved. Open the folder now?"):
+            _open_folder(os.path.dirname(path) or os.getcwd())
 
 
 def _progress_cell(known: int, total: int) -> QWidget:

@@ -295,6 +295,28 @@ class TestProgressEvidence(TestDbBase):
         self.assertEqual({r["word"] for r in data["practised"]}, set(words))
         self.assertEqual(set(data["learned"]), set(words[:3]))
 
+    def test_class_summary_has_a_row_per_child(self):
+        import os
+        import tempfile
+
+        from precision_worksheets.progress_report import class_summary_rows, export_class_summary
+
+        a = db.add_child(self.conn, "Sam", "Year 1", "first100", set(FIRST_100[:10]))
+        db.add_child(self.conn, "Kim", "Year 2", "first100", set(FIRST_100[:30]))
+        words = db.week_words(self.conn, a)
+        for day in ("01/01/2026", "08/01/2026", "15/01/2026"):
+            db.record_session(self.conn, a, day, [(w, True) for w in words])
+        rows = {r["name"]: r for r in class_summary_rows(self.conn)}
+        self.assertEqual(set(rows), {"Sam", "Kim"})
+        self.assertEqual(rows["Sam"]["known_at_start"], 10)
+        self.assertEqual(rows["Sam"]["sessions"], 3)
+        self.assertEqual(rows["Sam"]["learned"], 3)
+        self.assertEqual(rows["Kim"]["known_now"], 30)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "all.pdf")
+            export_class_summary(self.conn, path)
+            self.assertGreater(os.path.getsize(path), 1000)
+
     def test_report_pdf_is_written(self):
         import os
         import tempfile
