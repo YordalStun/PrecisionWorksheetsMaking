@@ -477,10 +477,18 @@ def progress_summary(conn: sqlite3.Connection, child_id: int) -> dict:
     }
 
 
+def _date_key(text: str) -> tuple:
+    """dd/mm/yyyy -> sortable; undated entries (e.g. "Thu (undated)" from paper records) sort oldest."""
+    parts = (text or "").strip().split("/")
+    if len(parts) == 3 and all(p.isdigit() for p in parts):
+        return (int(parts[2]), int(parts[1]), int(parts[0]))
+    return (0, 0, 0)
+
+
 def get_sessions(conn: sqlite3.Connection, child_id: int) -> list[sqlite3.Row]:
-    return conn.execute(
-        "SELECT * FROM sessions WHERE child_id = ? ORDER BY date DESC, id DESC", (child_id,)
-    ).fetchall()
+    """Newest first (by the session's date, then the order they were added)."""
+    rows = conn.execute("SELECT * FROM sessions WHERE child_id = ?", (child_id,)).fetchall()
+    return sorted(rows, key=lambda r: (_date_key(r["date"]), r["id"]), reverse=True)
 
 
 def get_session_words(conn: sqlite3.Connection, session_id: int) -> list[sqlite3.Row]:
@@ -501,6 +509,5 @@ def record_game_score(conn: sqlite3.Connection, child_id: int, game: str, date_s
 
 
 def get_game_scores(conn: sqlite3.Connection, child_id: int) -> list[sqlite3.Row]:
-    return conn.execute(
-        "SELECT * FROM game_scores WHERE child_id = ? ORDER BY date DESC, id DESC", (child_id,)
-    ).fetchall()
+    rows = conn.execute("SELECT * FROM game_scores WHERE child_id = ?", (child_id,)).fetchall()
+    return sorted(rows, key=lambda r: (_date_key(r["date"]), r["id"]), reverse=True)

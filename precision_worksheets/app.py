@@ -15,6 +15,7 @@ import datetime
 import os
 import random
 import re
+import sqlite3
 import subprocess
 import sys
 
@@ -144,6 +145,7 @@ class MainWindow(QMainWindow):
                 on_open_child=self.show_child,
                 on_add_child=self.show_add_child,
                 on_quick_sheet=self.open_quick_sheet,
+                on_refresh=self.show_children_list,
             )
         )
 
@@ -160,8 +162,9 @@ class MainWindow(QMainWindow):
 
 
 class ChildrenListScreen(QWidget):
-    def __init__(self, conn, on_open_child, on_add_child, on_quick_sheet):
+    def __init__(self, conn, on_open_child, on_add_child, on_quick_sheet, on_refresh=None):
         super().__init__()
+        self.on_refresh = on_refresh
         layout = QVBoxLayout(self)
         layout.setSpacing(16)
 
@@ -182,6 +185,11 @@ class ChildrenListScreen(QWidget):
         layout.addLayout(header)
 
         self.conn = conn
+        import_btn = QPushButton("\u2b06 Import archive...")
+        import_btn.setToolTip("Add records from a precision teaching archive (.zip or precision_teaching_data.json): "
+                              "new children and paper/spreadsheet sessions. Nothing already here is changed.")
+        import_btn.clicked.connect(self._import_archive)
+        header.insertWidget(header.count() - 2, import_btn)
         children = db.list_children(conn)
         if children:
             summary_btn = QPushButton("\U0001f5a8 Summary sheet - all children (PDF)...")
@@ -257,6 +265,39 @@ class ChildrenListScreen(QWidget):
         if ask_yes_no(self, "Summary saved", "Summary sheet saved. Open the folder now?"):
             _open_folder(os.path.dirname(path) or os.getcwd())
 
+
+    def _import_archive(self) -> None:
+        from .archive_import import backup_database, load_archive, plan_import, run_import
+
+        path, _ = QFileDialog.getOpenFileName(self, "Import precision teaching archive", DEFAULT_OUTPUT_DIR,
+                                              "Archive (*.zip *.json)")
+        if not path:
+            return
+        try:
+            plan = plan_import(self.conn, load_archive(path))
+        except (OSError, ValueError, KeyError) as exc:
+            show_error(self, "Couldn't read the archive", str(exc))
+            return
+        if not plan.new_children and not plan.sessions:
+            QMessageBox.information(self, "Nothing new", "Everything in this archive is already in the app.\n\n"
+                                    + plan.describe())
+            return
+        if not ask_yes_no(self, "Import archive?",
+                          plan.describe() + "\n\nNothing already in the app is changed or removed, and a backup "
+                          "copy of the database is saved first. Import now?"):
+            return
+        try:
+            backup = backup_database(self.conn)
+            done = run_import(self.conn, plan)
+        except (OSError, sqlite3.Error) as exc:
+            show_error(self, "Couldn't import the archive", str(exc))
+            return
+        QMessageBox.information(
+            self, "Archive imported",
+            f"Added {len(done['children'])} children and {done['sessions']} sessions."
+            + (f"\n\nBackup of the database before the import:\n{backup}" if backup else ""))
+        if self.on_refresh is not None:
+            self.on_refresh()
 
     def _export_all_data(self) -> None:
         from .data_export import export_all_json
@@ -1251,6 +1292,7 @@ class ChildScreen(QWidget):
 
             if session["notes"]:
                 notes_label = QLabel(session["notes"])
+                notes_label.setTextFormat(Qt.PlainText)
                 notes_label.setWordWrap(True)
                 notes_label.setObjectName("MutedLabel")
                 card_layout.addWidget(notes_label)

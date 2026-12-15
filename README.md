@@ -271,6 +271,20 @@ words (with times seen / correct), known-words tests, every practice session
 word by word, and game scores - as one JSON file, e.g. to give to an AI
 assistant to help organise groups and next steps.
 
+### Import archive
+
+**Import archive...** on the Children screen reads a precision teaching
+archive (`Precision_teaching_archive_*.zip`, or the
+`ai/precision_teaching_data.json` inside it) and only ADDS to the app:
+children already here keep their known words, tests and sessions exactly as
+they are, and their paper and spreadsheet sessions are added to their
+history (marked "[archive]"; sessions the archive copied from the app are
+skipped). Children not in the app yet are added on their word list, with
+their Year 3/4 checklist as the first test and the archive's known words
+now. A child with paper sheets only goes on First 100 with the words they
+read 20/20. A backup copy of the database is saved first, and importing the
+same archive again adds nothing twice.
+
 ## Fonts
 
 Every page is set in **Comic Sans MS**. It's a standard Windows font (has
