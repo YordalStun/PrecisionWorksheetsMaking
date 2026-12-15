@@ -189,6 +189,11 @@ class ChildrenListScreen(QWidget):
                                    "words practised and practice sessions.")
             summary_btn.clicked.connect(self._export_class_summary)
             header.insertWidget(header.count() - 2, summary_btn)
+            export_btn = QPushButton("\u2b07 Export all data...")
+            export_btn.setToolTip("Save everything (children, words, results, games) as one file - e.g. to give to "
+                                  "an AI assistant to help organise groups.")
+            export_btn.clicked.connect(self._export_all_data)
+            header.insertWidget(header.count() - 2, export_btn)
         if not children:
             empty = QLabel('No children yet - click "+ Add Child" to get started.')
             empty.setObjectName("MutedLabel")
@@ -250,6 +255,25 @@ class ChildrenListScreen(QWidget):
             show_error(self, "Couldn't save the summary", str(exc))
             return
         if ask_yes_no(self, "Summary saved", "Summary sheet saved. Open the folder now?"):
+            _open_folder(os.path.dirname(path) or os.getcwd())
+
+
+    def _export_all_data(self) -> None:
+        from .data_export import export_all_json
+
+        default = os.path.join(DEFAULT_OUTPUT_DIR, f"precision_worksheets_data_{datetime.date.today():%Y-%m-%d}.json")
+        path, _ = QFileDialog.getSaveFileName(self, "Export all data", default, "JSON files (*.json)")
+        if not path:
+            return
+        try:
+            os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+            export_all_json(self.conn, path)
+        except OSError as exc:
+            show_error(self, "Couldn't export the data", str(exc))
+            return
+        if ask_yes_no(self, "Data exported",
+                      "All the data is saved in one file - you can upload it to Claude to help organise.\n\n"
+                      "Open the folder now?"):
             _open_folder(os.path.dirname(path) or os.getcwd())
 
 

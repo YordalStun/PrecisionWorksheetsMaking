@@ -263,6 +263,14 @@ practice sessions (the Summary box of each child's progress report), with
 class totals at the bottom. It runs on to more pages if there are many
 children, repeating the headings.
 
+### Export all data
+
+**Export all data...** on the Children screen saves everything the app
+stores - each child's first name, year group, word list, known and learning
+words (with times seen / correct), known-words tests, every practice session
+word by word, and game scores - as one JSON file, e.g. to give to an AI
+assistant to help organise groups and next steps.
+
 ## Fonts
 
 Every page is set in **Comic Sans MS**. It's a standard Windows font (has

@@ -317,6 +317,31 @@ class TestProgressEvidence(TestDbBase):
             export_class_summary(self.conn, path)
             self.assertGreater(os.path.getsize(path), 1000)
 
+    def test_export_all_data(self):
+        import json
+        import os
+        import tempfile
+
+        from precision_worksheets.data_export import export_all_json
+
+        a = db.add_child(self.conn, "Sam", "Year 1", "first100", set(FIRST_100[:10]))
+        db.add_child(self.conn, "Kim", "Year 2", "first100", set())
+        words = db.week_words(self.conn, a)
+        db.record_session(self.conn, a, "01/01/2026", [(words[0], True), (words[1], False)])
+        db.record_game_score(self.conn, a, "rocket", "02/01/2026", 12, "words")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "all.json")
+            export_all_json(self.conn, path)
+            data = json.load(open(path, encoding="utf-8"))
+        kids = {c["name"]: c for c in data["children"]}
+        self.assertEqual(set(kids), {"Sam", "Kim"})
+        sam = kids["Sam"]
+        self.assertEqual(sam["summary"]["known_at_first_assessment"], 10)
+        self.assertEqual(sam["sessions"][0]["words"], {words[0]: 1, words[1]: 0})
+        self.assertEqual(len(sam["words"]["first100"]["known"]), 10)
+        self.assertEqual(sam["games"][0]["game"], "rocket")
+        self.assertIn("first100", data["word_lists"])
+
     def test_report_pdf_is_written(self):
         import os
         import tempfile
